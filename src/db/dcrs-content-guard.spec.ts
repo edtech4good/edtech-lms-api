@@ -2,25 +2,30 @@
  * The content importer's guard (scripts/lib/dcrs-content-guard.js): before it writes anything, `seed:dcrs -- --content` refuses a
  * module that has been edited in the admin since its last import, and says which. These specs run the guard and the marker on an
  * in-memory stand-in for the connection that evaluates the queries' WHERE clauses (one condition per column, ANDed), so a query
- * that leaves out a row (a deleted lesson, a link to a switched-off question) is seen leaving it out. Fixture names are invented.
+ * that leaves out a row (a deleted lesson, a link to a switched-off question) is seen leaving it out. The stand-in also models the MySQL
+ * session's time zone, the two kinds of time column and a transaction that rolls back. Fixture names are invented.
  */
 import * as fs from "fs";
 import * as path from "path";
 
 /* eslint-disable @typescript-eslint/no-var-requires */
-const { latestEditTime, guardModules, recordImport } = require("../../scripts/lib/dcrs-content-guard");
+const { latestEditTime, guardModules, recordImport, markerHook, markModules, MarkRefused } = require("../../scripts/lib/dcrs-content-guard");
+const { applyPlan } = require("../../scripts/lib/dcrs-content-apply");
 /* eslint-enable @typescript-eslint/no-var-requires */
 
 type Row = Record<string, unknown>;
 type Store = Record<string, Row[]>;
 
 const COLUMNS: Record<string, string[]> = {
+  organisations: ["organisationid", "contentlanguage"],
   levels: ["levelid", "levelname", "created_at", "updated_at", "deleted_at"],
   lessons: ["lessonid", "levelid", "lessonname", "lessonorder", "isdeleted", "created_at", "updated_at", "deleted_at"],
-  lessonlearnings: ["lessonlearningid", "lessonid", "lessonlearningname", "created_at", "updated_at", "deleted_at"],
-  lessonplans: ["lessonplanid", "lessonid", "lessonplanname", "created_at", "updated_at", "deleted_at"],
+  lessonlearnings: ["lessonlearningid", "lessonid", "documentid", "lessonlearningname", "created_at", "updated_at", "deleted_at"],
+  lessonplans: ["lessonplanid", "lessonid", "documentid", "lessonplanname", "created_at", "updated_at", "deleted_at"],
   lessonpractices: ["lessonpracticeid", "lessonid", "lessonpracticename", "created_at", "updated_at", "deleted_at"],
   lessonquizzes: ["lessonquizid", "lessonid", "lessonquizname", "created_at", "updated_at", "deleted_at"],
+  lessonlearningdocuments: ["lessonlearningid", "documentid"],
+  documents: ["documentid", "documentname", "created_at", "updated_at", "deleted_at"],
   lessonpracticequestions: ["lessonpracticeid", "questionid", "lessonpracticequestionstatus"],
   lessonquizquestions: ["lessonquizid", "questionid", "lessonquizquestionstatus"],
   levelquizquestions: ["levelid", "questionid", "levelquizquestionstatus"],
@@ -29,12 +34,63 @@ const COLUMNS: Record<string, string[]> = {
   contentimports: ["levelid", "importedat", "markeredit", "created_at", "updated_at"],
 };
 
-const names = (list: string): string[] => list.split(",").map((c) => c.trim().replace(/`/g, ""));
+/**
+ * The columns that are DATETIME holding a UTC reading (stored in `Row`s as a Date whose instant is that reading). Every other time column is a
+ * TIMESTAMP: a stored instant that MySQL shows in the session's time zone.
+ */
+const DATETIME_COLUMNS: Record<string, string[]> = {
+  contenttranslations: ["lastupdated"],
+  contentimports: ["importedat", "markeredit", "created_at", "updated_at"],
+};
+const isDatetime = (table: string, column: string) => DATETIME_COLUMNS[table]?.includes(column) ?? false;
+const isTime = (table: string, column: string) => isDatetime(table, column) || ["created_at", "updated_at", "deleted_at"].includes(column);
 
-/** A connection that answers exactly the statements the guard sends, against `store`; any other statement, table or column throws. */
-const fakeConn = (store: Store) => {
+const names = (list: string): string[] => list.split(",").map((c) => c.trim().replace(/`/g, ""));
+const splitTop = (list: string): string[] => {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of list) {
+    if (ch === "(") depth++;
+    if (ch === ")") depth--;
+    if (ch === "," && depth === 0) {
+      out.push(cur.trim());
+      cur = "";
+    } else cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+};
+const clone = <T>(v: T): T => {
+  if (v instanceof Date) return new Date(v.getTime()) as unknown as T;
+  if (Array.isArray(v)) return v.map(clone) as unknown as T;
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clone(x)])) as T;
+  return v;
+};
+
+type FakeOptions = {
+  /** The MySQL session's zone as an offset from UTC, in ms: what a TIMESTAMP is shown in when read as a plain column. */
+  offsetMs?: number;
+  /** Tables that do not exist. */
+  missing?: string[];
+  /** A statement that fails when its text matches. */
+  failOn?: RegExp;
+  /** The time the plan's own writes stamp rows with. */
+  writeAt?: Date;
+};
+
+/**
+ * A connection that answers exactly the statements the guard and the applier send, against `store`; any other statement, table or column
+ * throws. It models what matters here: TIMESTAMP columns are instants, DATETIME columns are UTC readings, `UNIX_TIMESTAMP` and
+ * `TIMESTAMPDIFF` give epoch values whatever the session zone, a plain read of a TIMESTAMP is shifted by the session zone, a DATETIME is
+ * written only from a string reading (never a Date, which a driver would shift by its own zone), and a transaction rolls back.
+ */
+const fakeConn = (store: Store, opts: FakeOptions = {}) => {
   const log: string[] = [];
+  let snapshot: Store | null = null;
+  const offset = opts.offsetMs ?? 0;
   const need = (table: string, cols: string[]) => {
+    if (opts.missing?.includes(table)) throw Object.assign(new Error(`Table 'db.${table}' doesn't exist`), { code: "ER_NO_SUCH_TABLE" });
     if (!COLUMNS[table]) throw new Error(`fake: no table ${table}`);
     for (const c of cols) if (!COLUMNS[table].includes(c)) throw new Error(`fake: no column ${table}.${c}`);
   };
@@ -55,23 +111,97 @@ const fakeConn = (store: Store) => {
       throw new Error(`fake: cannot read condition ${cond}`);
     });
   };
-  return {
+  const reading = (value: unknown): Date | null => {
+    if (value === null) return null;
+    if (typeof value === "string" && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d{1,3})?$/.test(value)) return new Date(`${value.replace(" ", "T")}Z`);
+    throw new Error(`fake: a DATETIME column is written only from a UTC reading string, not ${String(value)}`);
+  };
+  /** One select-list item: its output name and how to read it from a row. */
+  const item = (table: string, expr: string): [string, (row: Row) => unknown] => {
+    let m = /^UNIX_TIMESTAMP\(`(\w+)`\) \* 1000 AS `(\w+)`$/.exec(expr);
+    if (m) {
+      need(table, [m[1]]);
+      if (isDatetime(table, m[1])) throw new Error(`fake: UNIX_TIMESTAMP of the DATETIME column ${m[1]} depends on the session zone`);
+      return [m[2], (r) => (r[m![1]] === null || r[m![1]] === undefined ? null : (r[m![1]] as Date).getTime())];
+    }
+    m = /^TIMESTAMPDIFF\(MICROSECOND, '1970-01-01 00:00:00', `(\w+)`\) DIV 1000 AS `(\w+)`$/.exec(expr);
+    if (m) {
+      need(table, [m[1]]);
+      if (!isDatetime(table, m[1])) throw new Error(`fake: TIMESTAMPDIFF of the TIMESTAMP column ${m[1]} depends on the session zone`);
+      return [m[2], (r) => (r[m![1]] === null || r[m![1]] === undefined ? null : (r[m![1]] as Date).getTime())];
+    }
+    const col = expr.replace(/`/g, "");
+    need(table, [col]);
+    return [
+      col,
+      (r) => {
+        const v = r[col];
+        // a plain read of a time column: a TIMESTAMP is shown in the session zone, a DATETIME as it is
+        if (isTime(table, col) && v instanceof Date && !isDatetime(table, col)) return new Date(v.getTime() + offset);
+        return v;
+      },
+    ];
+  };
+  const hit = (sql: string) => {
+    if (opts.failOn && opts.failOn.test(sql)) throw new Error("fake: injected failure");
+  };
+  const conn = {
     log,
-    async execute(sql: string, params: unknown[] = []): Promise<[Row[], unknown]> {
+    async beginTransaction() {
+      snapshot = clone(store);
+      log.push("begin");
+    },
+    async commit() {
+      snapshot = null;
+      log.push("commit");
+    },
+    async rollback() {
+      if (snapshot) {
+        for (const k of Object.keys(store)) delete store[k];
+        Object.assign(store, snapshot);
+      }
+      snapshot = null;
+      log.push("rollback");
+    },
+    async execute(sql: string, params: unknown[] = []): Promise<[Row[] | Row, unknown]> {
       log.push(sql);
+      hit(sql);
+      // the applier's own statements
+      if (/^SELECT contentlanguage FROM organisations WHERE organisationid = \? FOR UPDATE$/.test(sql)) return [(store.organisations ?? []).filter((o) => o.organisationid === params[0]).map((o) => ({ contentlanguage: o.contentlanguage })), undefined];
+      if (/^UPDATE organisations SET contentlanguage = \? WHERE organisationid = \? AND contentlanguage IS NULL$/.test(sql)) {
+        const rows = (store.organisations ?? []).filter((o) => o.organisationid === params[1] && o.contentlanguage === null);
+        rows.forEach((o) => (o.contentlanguage = params[0]));
+        return [{ affectedRows: rows.length }, undefined];
+      }
+      if (/^SELECT COUNT\(\*\) AS n FROM organisations WHERE organisationid = \? AND contentlanguage = \?$/.test(sql)) {
+        return [[{ n: (store.organisations ?? []).filter((o) => o.organisationid === params[0] && o.contentlanguage === params[1]).length }], undefined];
+      }
+      let m = /^UPDATE `lessons` SET `isdeleted` = \? WHERE `lessonid` IN \(([?, ]+)\)$/.exec(sql);
+      if (m) {
+        const rows = store.lessons.filter((r) => params.slice(1).includes(r.lessonid) && r.isdeleted !== params[0]);
+        rows.forEach((r) => Object.assign(r, { isdeleted: params[0], updated_at: opts.writeAt ?? r.updated_at }));
+        return [{ affectedRows: rows.length }, undefined];
+      }
+      m = /^SELECT COUNT\(\*\) AS n FROM `lessons` WHERE `lessonid` IN \(([?, ]+)\)( AND `isdeleted` = \?)?$/.exec(sql);
+      if (m) {
+        const n = m[2] ? params.length - 1 : params.length;
+        const ids = params.slice(0, n);
+        return [[{ n: store.lessons.filter((r) => ids.includes(r.lessonid) && (!m![2] || r.isdeleted === params[n])).length }], undefined];
+      }
       const select = /^SELECT (.+?) FROM `(\w+)` WHERE (.+)$/.exec(sql);
       if (select) {
-        const cols = names(select[1]);
-        need(select[2], cols);
+        const table = select[2];
+        need(table, []);
+        const items = splitTop(select[1]).map((e) => item(table, e));
         const conds = select[3].split(" AND ").map((c) => /`(\w+)`/.exec(c)![1]);
-        need(select[2], conds);
-        return [(store[select[2]] ?? []).filter((r) => matches(r, select[3], params)).map((r) => Object.fromEntries(cols.map((c) => [c, r[c]]))), undefined];
+        need(table, conds);
+        return [(store[table] ?? []).filter((r) => matches(r, select[3], params)).map((r) => Object.fromEntries(items.map(([name, read]) => [name, read(r)]))), undefined];
       }
       const insert = /^INSERT INTO `contentimports` \(([^)]*)\) VALUES \(([?, ]+)\)$/.exec(sql);
       if (insert) {
         const cols = names(insert[1]);
         need("contentimports", cols);
-        (store.contentimports ??= []).push(Object.fromEntries(cols.map((c, i) => [c, params[i]])));
+        (store.contentimports ??= []).push(Object.fromEntries(cols.map((c, i) => [c, c === "levelid" ? params[i] : reading(params[i])])));
         return [[], undefined];
       }
       const update = /^UPDATE `contentimports` SET (.+) WHERE `levelid` = \?$/.exec(sql);
@@ -79,15 +209,16 @@ const fakeConn = (store: Store) => {
         const cols = update[1].split(",").map((c) => c.split("=")[0].trim());
         need("contentimports", cols);
         const row = store.contentimports.find((r) => r.levelid === params[cols.length])!;
-        cols.forEach((c, i) => (row[c] = params[i]));
+        cols.forEach((c, i) => (row[c] = reading(params[i])));
         return [[], undefined];
       }
       throw new Error(`fake: cannot read statement ${sql}`);
     },
   };
+  return conn;
 };
 
-// ---- the fixture: a module of two lessons, each with one of every item, linked questions, and some Khmer translations ----
+// ---- the fixture: a module of two lessons, each with one of every item, documents, linked questions, and some Khmer translations ----
 
 const sec = (n: number) => new Date(Date.UTC(2026, 10, 1, 0, 0, 0) + n * 1000);
 const audit = (t: Date) => ({ created_at: t, updated_at: t, deleted_at: null });
@@ -95,14 +226,17 @@ const LEVEL = "level-a";
 const LEVEL_NAME = "ម៉ូឌុលសាកល្បង ក";
 const OTHER = "level-b";
 const OTHER_NAME = "ម៉ូឌុលសាកល្បង ខ";
+const NAMES: Record<string, string> = { [LEVEL]: LEVEL_NAME, [OTHER]: OTHER_NAME };
 
 const moduleRows = (levelid: string, name: string, tag: string, t: Date): Store => ({
   levels: [{ levelid, levelname: name, ...audit(t) }],
   lessons: [1, 2].map((n) => ({ lessonid: `${tag}-lesson${n}`, levelid, lessonname: `lesson ${n}`, lessonorder: n, isdeleted: 0, ...audit(t) })),
-  lessonlearnings: [1, 2].map((n) => ({ lessonlearningid: `${tag}-learning${n}`, lessonid: `${tag}-lesson${n}`, lessonlearningname: `learning ${n}`, ...audit(t) })),
-  lessonplans: [1, 2].map((n) => ({ lessonplanid: `${tag}-plan${n}`, lessonid: `${tag}-lesson${n}`, lessonplanname: `plan ${n}`, ...audit(t) })),
+  lessonlearnings: [1, 2].map((n) => ({ lessonlearningid: `${tag}-learning${n}`, lessonid: `${tag}-lesson${n}`, documentid: `${tag}-doc${n}`, lessonlearningname: `learning ${n}`, ...audit(t) })),
+  lessonplans: [1, 2].map((n) => ({ lessonplanid: `${tag}-plan${n}`, lessonid: `${tag}-lesson${n}`, documentid: `${tag}-pdoc${n}`, lessonplanname: `plan ${n}`, ...audit(t) })),
   lessonpractices: [1, 2].map((n) => ({ lessonpracticeid: `${tag}-practice${n}`, lessonid: `${tag}-lesson${n}`, lessonpracticename: `practice ${n}`, ...audit(t) })),
   lessonquizzes: [1, 2].map((n) => ({ lessonquizid: `${tag}-quiz${n}`, lessonid: `${tag}-lesson${n}`, lessonquizname: `quiz ${n}`, ...audit(t) })),
+  lessonlearningdocuments: [{ lessonlearningid: `${tag}-learning1`, documentid: `${tag}-xdoc1` }],
+  documents: [`${tag}-doc1`, `${tag}-doc2`, `${tag}-pdoc1`, `${tag}-pdoc2`, `${tag}-xdoc1`].map((documentid) => ({ documentid, documentname: `file ${documentid}`, ...audit(t) })),
   lessonpracticequestions: [{ lessonpracticeid: `${tag}-practice1`, questionid: `${tag}-q1`, lessonpracticequestionstatus: 1 }],
   lessonquizquestions: [
     { lessonquizid: `${tag}-quiz1`, questionid: `${tag}-q2`, lessonquizquestionstatus: 1 },
@@ -126,10 +260,10 @@ const snapshot = (store: Store): string => JSON.stringify(store);
  * What the script does for a module, in the script's order: the guard before any write; then the run's own writes (`write` stamps the
  * rows it touches with `at`, in the same whole second as the marker); then the marker read back. Returns the refusal text, or null.
  */
-const runImport = async (store: Store, modules: string[], write: (at: Date) => void, at: Date) => {
-  const conn = fakeConn(store);
+const runImport = async (store: Store, modules: string[], write: (at: Date) => void, at: Date, opts: FakeOptions = {}) => {
+  const conn = fakeConn(store, opts);
   const notices: string[] = [];
-  const refusal: string | null = await guardModules(conn, modules.map((levelid) => ({ levelid })), (m: string) => notices.push(m));
+  const refusal: string | null = await guardModules(conn, modules.map((levelid) => ({ levelid, name: NAMES[levelid] })), (m: string) => notices.push(m));
   if (refusal !== null) return { refusal, notices };
   write(at);
   for (const levelid of modules) await recordImport(conn, levelid, at);
@@ -144,16 +278,21 @@ const importerWrites = (store: Store) => (at: Date) => {
 };
 
 const marker = (store: Store, levelid = LEVEL): Row => store.contentimports.find((r) => r.levelid === levelid)!;
+const refusalFor = (name: string, edited: Date, imported: Date) =>
+  [
+    `The module "${name}" was edited in the admin at ${edited.toISOString()}, after its last import at ${imported.toISOString()}.`,
+    "Nothing was imported. Importing again could replace or hide those edits, and this import has no option to override that. Review the module in the admin first.",
+  ].join("\n");
 
 describe("the importer's guard: a module edited in the admin since its last import is refused", () => {
-  it("lets a first import of a new module go ahead, says it is new, and writes the marker from the read-back edit time", async () => {
+  it("lets a first import of a new module go ahead, names the module in the notice, and writes the marker from the read-back edit time", async () => {
     const store = merge({ contentimports: [] });
     const writes = (at: Date) => {
       Object.assign(store, merge(store, moduleRows(LEVEL, LEVEL_NAME, "level-a", at)));
     };
     const run = await runImport(store, [LEVEL], writes, sec(100));
     expect(run.refusal).toBeNull();
-    expect(run.notices).toEqual(["notice: the module is new; the import records a marker for it afterwards."]);
+    expect(run.notices).toEqual([`notice: the module "${LEVEL_NAME}" is new; the import records a marker for it afterwards.`]);
     expect(marker(store)).toMatchObject({ levelid: LEVEL, importedat: sec(100), markeredit: sec(100) });
   });
 
@@ -205,6 +344,10 @@ describe("the importer's guard: a module edited in the admin since its last impo
     ["a question linked from the level quiz edited", (s, at) => Object.assign(s.questions[3], { questiontext: "edited", updated_at: at })],
     ["a translation added to a lesson", (s, at) => s.contenttranslations.push({ tablename: "lessons", rowid: "level-a-lesson2", text: "ការបកប្រែ", lastupdated: at })],
     ["a translation added to a question", (s, at) => s.contenttranslations.push({ tablename: "questions", rowid: "level-a-q1", text: "ការបកប្រែ", lastupdated: at })],
+    ["the document of a learning item edited", (s, at) => Object.assign(s.documents.find((d) => d.documentid === "level-a-doc2")!, { documentname: "edited", updated_at: at })],
+    ["the document of a plan edited", (s, at) => Object.assign(s.documents.find((d) => d.documentid === "level-a-pdoc1")!, { documentname: "edited", updated_at: at })],
+    ["an extra document of a learning item edited", (s, at) => Object.assign(s.documents.find((d) => d.documentid === "level-a-xdoc1")!, { documentname: "edited", updated_at: at })],
+    ["the document of a learning item deleted", (s, at) => Object.assign(s.documents.find((d) => d.documentid === "level-a-doc1")!, { deleted_at: at })],
   ];
 
   it.each(editedInTheAdmin)("refuses with nothing written after %s", async (_what, edit) => {
@@ -213,12 +356,7 @@ describe("the importer's guard: a module edited in the admin since its last impo
     edit(store, sec(500));
     const before = snapshot(store);
     const run = await runImport(store, [LEVEL], importerWrites(store), sec(900));
-    expect(run.refusal).toBe(
-      [
-        `The module "${store.levels[0].levelname}" was edited in the admin at ${sec(500).toISOString()}, after its last import at ${sec(100).toISOString()}.`,
-        "Nothing was imported. Importing again could replace or hide those edits, and this import has no option to override that. Review the module in the admin first.",
-      ].join("\n"),
-    );
+    expect(run.refusal).toBe(refusalFor(String(store.levels[0].levelname), sec(500), sec(100)));
     expect(snapshot(store)).toBe(before);
   });
 
@@ -268,6 +406,224 @@ describe("the importer's guard: a module edited in the admin since its last impo
   });
 });
 
+describe("the marker table is checked once, before anything is written", () => {
+  it("refuses a new module when the marker table is missing, after one query and before any other", async () => {
+    const store = merge({});
+    const conn = fakeConn(store, { missing: ["contentimports"] });
+    await expect(guardModules(conn, [{ levelid: LEVEL, name: LEVEL_NAME }], () => undefined)).rejects.toMatchObject({ code: "NO_MARKER_TABLE" });
+    expect(conn.log).toHaveLength(1);
+  });
+
+  it("refuses an existing module when the marker table is missing", async () => {
+    const store = merge(moduleRows(LEVEL, LEVEL_NAME, "level-a", sec(10)));
+    await expect(guardModules(fakeConn(store, { missing: ["contentimports"] }), [{ levelid: LEVEL }], () => undefined)).rejects.toMatchObject({ code: "NO_MARKER_TABLE" });
+  });
+
+  it("does not call another missing table the marker table", async () => {
+    const store = merge(moduleRows(LEVEL, LEVEL_NAME, "level-a", sec(10)));
+    const err = await guardModules(fakeConn(store, { missing: ["levels"] }), [{ levelid: LEVEL }], () => undefined).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "ER_NO_SUCH_TABLE" });
+    expect((err as Error).message).toContain("levels");
+  });
+});
+
+describe("the comparison does not depend on the MySQL session's time zone", () => {
+  const HOUR = 3600 * 1000;
+  describe.each([
+    ["UTC", 0],
+    ["seven hours ahead", 7 * HOUR],
+    ["five hours behind", -5 * HOUR],
+  ])("with the session %s", (_zone, offsetMs) => {
+    it("reads the same instant held by a TIMESTAMP column and by a translation as the same time", async () => {
+      const onlyTimestamp = merge(moduleRows(LEVEL, LEVEL_NAME, "level-a", sec(10)));
+      onlyTimestamp.contenttranslations = [];
+      onlyTimestamp.lessons[0].updated_at = sec(300);
+      const onlyTranslation = merge(moduleRows(LEVEL, LEVEL_NAME, "level-a", sec(10)));
+      onlyTranslation.contenttranslations = [{ tablename: "lessons", rowid: "level-a-lesson1", text: "មេរៀន", lastupdated: sec(300) }];
+      const a = await latestEditTime(fakeConn(onlyTimestamp, { offsetMs }), LEVEL);
+      const b = await latestEditTime(fakeConn(onlyTranslation, { offsetMs }), LEVEL);
+      expect(a).toEqual(sec(300));
+      expect(b).toEqual(sec(300));
+    });
+
+    it("stores a marker that a later run compares equal to itself, and sees an edit made an hour later", async () => {
+      const store = merge(moduleRows(LEVEL, LEVEL_NAME, "level-a", sec(10)));
+      expect((await runImport(store, [LEVEL], importerWrites(store), sec(100), { offsetMs })).refusal).toBeNull();
+      expect(marker(store).markeredit).toEqual(new Date(sec(100).getTime() + 500));
+      expect((await runImport(store, [LEVEL], () => undefined, sec(120), { offsetMs })).refusal).toBeNull();
+      store.contenttranslations.push({ tablename: "lessons", rowid: "level-a-lesson2", text: "ការបកប្រែ", lastupdated: sec(100 + 3600) });
+      const before = snapshot(store);
+      const run = await runImport(store, [LEVEL], () => undefined, sec(9000), { offsetMs });
+      expect(run.refusal).toBe(refusalFor(LEVEL_NAME, sec(100 + 3600), sec(100)));
+      expect(snapshot(store)).toBe(before);
+    });
+
+    it("sees a TIMESTAMP edit made an hour after the import", async () => {
+      const store = merge(moduleRows(LEVEL, LEVEL_NAME, "level-a", sec(10)));
+      await runImport(store, [LEVEL], () => undefined, sec(100), { offsetMs });
+      store.lessons[0].updated_at = sec(100 + 3600);
+      const run = await runImport(store, [LEVEL], () => undefined, sec(9000), { offsetMs });
+      expect(run.refusal).toBe(refusalFor(LEVEL_NAME, sec(100 + 3600), sec(100)));
+    });
+  });
+});
+
+describe("the marker is written inside the import's transaction", () => {
+  const ORG = "org-1";
+  const plan = () => ({
+    baseLanguage: "en",
+    organisationid: ORG,
+    owned: [],
+    steps: [{ kind: "hide", table: "lessons", pk: "lessonid", ids: ["level-a-lesson2"], set: { isdeleted: 1 } }],
+  });
+  const fresh = () => merge(moduleRows(LEVEL, LEVEL_NAME, "level-a", sec(10)), { organisations: [{ organisationid: ORG, contentlanguage: null }] });
+  /** The script's order for a module: the guard, then the plan with the marker hook. */
+  const run = async (store: Store, at: Date, opts: FakeOptions = {}, hook = markerHook(LEVEL, at)) => {
+    const conn = fakeConn(store, { writeAt: at, ...opts });
+    const refusal: string | null = await guardModules(conn, [{ levelid: LEVEL, name: LEVEL_NAME }], () => undefined);
+    if (refusal !== null) return { refusal, conn };
+    await applyPlan(conn, plan(), { beforeCommit: hook });
+    return { refusal: null, conn };
+  };
+
+  it("writes the marker before the commit, from the edit time read back after the plan's writes", async () => {
+    const store = fresh();
+    const { conn } = await run(store, sec(100));
+    expect(store.lessons[1].isdeleted).toBe(1);
+    expect(marker(store)).toMatchObject({ importedat: sec(100), markeredit: sec(100) });
+    const insert = conn.log.findIndex((l) => l.startsWith("INSERT INTO `contentimports`"));
+    expect(insert).toBeGreaterThan(conn.log.indexOf("begin"));
+    expect(insert).toBeLessThan(conn.log.indexOf("commit"));
+  });
+
+  it("rolls back every content write, and writes no marker, when the hook throws", async () => {
+    const store = fresh();
+    const before = snapshot(store);
+    const conn = fakeConn(store, { writeAt: sec(100) });
+    const hook = async (c: unknown) => {
+      await markerHook(LEVEL, sec(100))(c);
+      throw new Error("the hook failed");
+    };
+    await expect(applyPlan(conn, plan(), { beforeCommit: hook })).rejects.toThrow("the hook failed");
+    expect(snapshot(store)).toBe(before);
+    expect(store.contentimports).toEqual([]);
+    expect(conn.log).toContain("rollback");
+    expect(conn.log).not.toContain("commit");
+  });
+
+  it("rolls back every content write when the marker itself cannot be written", async () => {
+    const store = fresh();
+    const before = snapshot(store);
+    const conn = fakeConn(store, { writeAt: sec(100), failOn: /^INSERT INTO `contentimports`/ });
+    await expect(applyPlan(conn, plan(), { beforeCommit: markerHook(LEVEL, sec(100)) })).rejects.toThrow("injected failure");
+    expect(snapshot(store)).toBe(before);
+    expect(conn.log).not.toContain("commit");
+  });
+
+  it("does not leave the module blocked after a failed run: a retry goes ahead and marks it", async () => {
+    const store = fresh();
+    const failing = fakeConn(store, { writeAt: sec(100), failOn: /^INSERT INTO `contentimports`/ });
+    await expect(applyPlan(failing, plan(), { beforeCommit: markerHook(LEVEL, sec(100)) })).rejects.toThrow();
+    const retry = await run(store, sec(200));
+    expect(retry.refusal).toBeNull();
+    expect(marker(store).markeredit).toEqual(sec(200));
+  });
+
+  it("allows a re-import right after an import", async () => {
+    const store = fresh();
+    expect((await run(store, sec(100))).refusal).toBeNull();
+    expect((await run(store, sec(100))).refusal).toBeNull();
+    expect((await run(store, sec(101))).refusal).toBeNull();
+    expect(store.contentimports).toHaveLength(1);
+  });
+
+  it("refuses a re-import after an admin edit, writing nothing", async () => {
+    const store = fresh();
+    await run(store, sec(100));
+    store.lessons[0].updated_at = sec(500);
+    const before = snapshot(store);
+    const second = await run(store, sec(900));
+    expect(second.refusal).toBe(refusalFor(LEVEL_NAME, sec(500), sec(100)));
+    expect(snapshot(store)).toBe(before);
+    expect(second.conn.log.filter((l) => /^UPDATE `lessons`|begin/.test(l))).toEqual([]);
+  });
+
+  it("runs the plan without a hook as the student API does: committed, no marker", async () => {
+    const store = fresh();
+    const conn = fakeConn(store, { writeAt: sec(100) });
+    await applyPlan(conn, plan());
+    expect(store.lessons[1].isdeleted).toBe(1);
+    expect(store.contentimports).toEqual([]);
+    expect(conn.log[conn.log.length - 1]).toBe("commit");
+  });
+});
+
+describe("marking modules imported before markers existed", () => {
+  const marked = () => merge(moduleRows(LEVEL, LEVEL_NAME, "level-a", sec(10)), moduleRows(OTHER, OTHER_NAME, "level-b", sec(20)));
+
+  it("records each named module's current latest edit time, and the module is then guarded", async () => {
+    const store = marked();
+    // before the marker, an admin edit is invisible: the module is allowed
+    store.lessons[0].updated_at = sec(300);
+    expect((await runImport(store, [LEVEL], () => undefined, sec(400))).refusal).toBeNull();
+    store.contentimports = [];
+    const done = await markModules(fakeConn(store), { levelids: [LEVEL], now: sec(500) });
+    expect(done).toEqual([{ levelid: LEVEL, name: LEVEL_NAME, markeredit: sec(300) }]);
+    expect(marker(store)).toMatchObject({ importedat: sec(500), markeredit: sec(300) });
+    // after it, an edit is refused
+    store.lessons[1].updated_at = sec(700);
+    const before = snapshot(store);
+    const run = await runImport(store, [LEVEL], importerWrites(store), sec(900));
+    expect(run.refusal).toBe(refusalFor(LEVEL_NAME, sec(700), sec(500)));
+    expect(snapshot(store)).toBe(before);
+  });
+
+  it("refuses a named module that already has a marker, never overwrites it, and writes nothing for any module", async () => {
+    const store = marked();
+    store.contentimports.push({ levelid: OTHER, importedat: sec(50), markeredit: sec(20), created_at: sec(50), updated_at: sec(50) });
+    const before = snapshot(store);
+    const err = await markModules(fakeConn(store), { levelids: [LEVEL, OTHER], now: sec(500) }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(MarkRefused);
+    expect((err as { problems: string[] }).problems).toEqual([`the module "${OTHER_NAME}" already has an import marker; it is never overwritten`, "Nothing was marked."]);
+    expect(snapshot(store)).toBe(before);
+  });
+
+  it("refuses a named level that is not there", async () => {
+    const store = marked();
+    const err = await markModules(fakeConn(store), { levelids: ["no-such-level"], now: sec(500) }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(MarkRefused);
+    expect((err as { problems: string[] }).problems[0]).toBe("there is no module with the level id no-such-level");
+  });
+
+  it("writes nothing on a dry run, and reports the time it would record", async () => {
+    const store = marked();
+    const before = snapshot(store);
+    const conn = fakeConn(store);
+    const done = await markModules(conn, { levelids: [LEVEL, OTHER], dryRun: true, now: sec(500) });
+    expect(done.map((m: Row) => [m.name, m.markeredit])).toEqual([[LEVEL_NAME, sec(10)], [OTHER_NAME, sec(20)]]);
+    expect(snapshot(store)).toBe(before);
+    expect(conn.log.filter((l) => /^INSERT|^UPDATE|begin|commit/.test(l))).toEqual([]);
+  });
+
+  it("with --all-unmarked marks the existing modules that have no marker and leaves a marked one as it is", async () => {
+    const store = marked();
+    store.contentimports.push({ levelid: OTHER, importedat: sec(50), markeredit: sec(20), created_at: sec(50), updated_at: sec(50) });
+    const done = await markModules(fakeConn(store), { levelids: null, candidates: [LEVEL, OTHER, "level-c"], now: sec(500) });
+    expect(done.map((m: Row) => m.levelid)).toEqual([LEVEL]);
+    expect(store.contentimports.map((r) => r.levelid).sort()).toEqual([LEVEL, OTHER]);
+    expect(marker(store, OTHER)).toMatchObject({ importedat: sec(50) });
+  });
+
+  it("writes in one transaction: a failure on the second module leaves the first unmarked", async () => {
+    const store = marked();
+    const before = snapshot(store);
+    const conn = fakeConn(store, { failOn: /^INSERT INTO `contentimports`/ });
+    await expect(markModules(conn, { levelids: [LEVEL, OTHER], now: sec(500) })).rejects.toThrow("injected failure");
+    expect(snapshot(store)).toBe(before);
+    expect(conn.log).toContain("rollback");
+  });
+});
+
 describe("the importer script", () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "..", "scripts", "seed-dcrs-content.js"), "utf8");
   const at = (needle: string) => {
@@ -284,11 +640,18 @@ describe("the importer script", () => {
     expect(source.slice(guard, at("INSERT IGNORE INTO countries"))).toMatch(/console\.error\(refusal\);\s*process\.exit\(1\);/);
   });
 
-  it("records the marker after the content has committed and the owners are filled, the last write of the run", () => {
-    const record = at("await recordImport(conn");
-    expect(record).toBeGreaterThan(at("await applyPlan("));
-    expect(record).toBeGreaterThan(at("await fillAndVerifyOwners("));
-    expect(source.slice(record)).not.toMatch(/INSERT|UPDATE /);
+  it("makes no query, write or transaction call of any kind between the start of main and the guard", () => {
+    const guard = at("await guardModules(conn");
+    const before = source.slice(at("async function main()"), guard);
+    expect(before).not.toMatch(/\bq\(|\.execute\(|\.query\(|beginTransaction|ensureOrganisation\(|applyPlan\(/);
+    // the connection is opened in that stretch, so the check is looking at the right code
+    expect(before).toContain("createConnection");
+  });
+
+  it("writes the marker through applyPlan's hook, and nowhere after the commit", () => {
+    const apply = at("await applyPlan(");
+    expect(source.slice(apply, apply + 160)).toContain("beforeCommit: markerHook(");
+    expect(source.slice(apply)).not.toMatch(/recordImport\(/);
   });
 });
 

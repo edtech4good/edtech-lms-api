@@ -63,7 +63,7 @@
  *    `--lang` is retired and refused. The database must have the translations migration.
  *  - Before any write, the run refuses a module that has been edited in the admin since its last import (it names the module and both
  *    times, writes nothing, exits 1; there is no override). A module with no import marker yet, or a new one, goes ahead and gets a marker
- *    after the import (scripts/lib/dcrs-content-guard.js; the marker table is `contentimports`, central only).
+ *    as part of the import's transaction (scripts/lib/dcrs-content-guard.js; the marker table is `contentimports`, central only).
  *  - `--dry-run` validates and prints the plan, with no database connection. It therefore cannot make the checks against rows that are
  *    already in the database (an existing question's shape, an existing lesson's pass mark, a kept video's document): those run only at the start
  *    of the real run, before any content write, and a refusal there writes nothing. The edited-in-the-admin guard needs the database too, so a dry run does not make it.
@@ -80,7 +80,7 @@ const bcryptjs = require("bcryptjs");
 const md5 = require("crypto-js/md5");
 const { ensureOrganisation, fillAndVerifyOwners } = require("./lib/seed-organisations");
 const { planContent, slotsOf } = require("./lib/dcrs-content-plan");
-const { guardModules, recordImport } = require("./lib/dcrs-content-guard");
+const { guardModules, markerHook } = require("./lib/dcrs-content-guard");
 const { applyPlan, preflight, readExisting, formatReport, curriculumNameLengths, formatCurriculumName } = require("./lib/dcrs-content-apply");
 const { prepare, refuse, printDryRun, levelSwitchOf, describeSwitch, describeMedia, printNotices } = require("./lib/dcrs-content-cli");
 
@@ -304,9 +304,9 @@ async function main() {
     if (content) {
       let refusal;
       try {
-        refusal = await guardModules(conn, [{ levelid: guardedLevelid }]);
+        refusal = await guardModules(conn, [{ levelid: guardedLevelid, name: content.module.name && content.module.name.en }]);
       } catch (err) {
-        if (err && err.code === "ER_NO_SUCH_TABLE") {
+        if (err && err.code === "NO_MARKER_TABLE") {
           console.error("Refusing to run: this database has no contentimports table; run the migrations first. Nothing was imported.");
           process.exit(1);
         }
@@ -492,7 +492,9 @@ async function main() {
       [ID.student, ID.facilitator]);
 
     // Content mode: the real text over the placeholder rows, in one transaction, then counted.
-    const contentReport = contentPlan ? await applyPlan(conn, contentPlan) : null;
+    // The module's marker is written inside that transaction, just before it commits, from the edit time read back then: a failure rolls the whole import back.
+    const contentReport = contentPlan ? await applyPlan(conn, contentPlan, { beforeCommit: markerHook(guardedLevelid) }) : null;
+    if (contentReport) console.log("  import marker recorded for this module");
 
     // INSERT IGNORE turns a refused row into a silent skip: fill an owner this seed's rows still lack, then check they are all there and owned.
     await fillAndVerifyOwners(conn, [
@@ -504,12 +506,6 @@ async function main() {
       { table: "schoolusers", key: "schooluserid", ids: [ID.studentUser, ID.facilitatorUser], column: "schoolid", value: ID.school },
       { table: "students", key: "studentid", ids: [ID.student, ID.facilitator], column: "schoolid", value: ID.school },
     ]);
-
-    // The module's marker: its latest edit time as read back now, after every write of the run, so the run's own writes never count as an edit.
-    if (contentPlan) {
-      await recordImport(conn, guardedLevelid);
-      console.log("  import marker recorded for this module");
-    }
 
     const [[counts]] = await conn.query(`
       SELECT (SELECT COUNT(*) FROM students WHERE schoolname = 'Mekong Inclusive Ventures') AS students,
