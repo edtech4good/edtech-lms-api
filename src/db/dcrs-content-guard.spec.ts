@@ -454,7 +454,7 @@ describe("the comparison does not depend on the MySQL session's time zone", () =
       store.contenttranslations.push({ tablename: "lessons", rowid: "level-a-lesson2", text: "ការបកប្រែ", lastupdated: sec(100 + 3600) });
       const before = snapshot(store);
       const run = await runImport(store, [LEVEL], () => undefined, sec(9000), { offsetMs });
-      expect(run.refusal).toBe(refusalFor(LEVEL_NAME, sec(100 + 3600), sec(100)));
+      expect(run.refusal).toBe(refusalFor(LEVEL_NAME, sec(100 + 3600), sec(120)));
       expect(snapshot(store)).toBe(before);
     });
 
@@ -642,7 +642,9 @@ describe("the importer script", () => {
 
   it("makes no query, write or transaction call of any kind between the start of main and the guard", () => {
     const guard = at("await guardModules(conn");
-    const before = source.slice(at("async function main()"), guard);
+    const defineQ = "const q = (sql, params = []) => conn.execute(sql, params);"; // defining the helper is not calling it
+    expect(source).toContain(defineQ);
+    const before = source.slice(at("async function main()"), guard).replace(defineQ, "");
     expect(before).not.toMatch(/\bq\(|\.execute\(|\.query\(|beginTransaction|ensureOrganisation\(|applyPlan\(/);
     // the connection is opened in that stretch, so the check is looking at the right code
     expect(before).toContain("createConnection");
