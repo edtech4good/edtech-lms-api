@@ -98,6 +98,14 @@ describe("the last module that is switched on cannot be switched off", () => {
     expect(db.snapshot()).toEqual(before);
   });
 
+  it("switching off a level that is off in a grade with nothing on (an imported draft) is a success, not a refusal", async () => {
+    db.add("grades", { gradeid: id(4), curriculumid: id(3), gradename: "Grade Three", gradeorder: 3, gradestatus: true, points: 0 });
+    db.add("levels", { levelid: id(16), gradeid: id(4), levelname: "Foxtrot", levelorder: 1, levelstatus: false, quiz_points: 0, points: 40 });
+    expect(await new LevelBusiness().deavtivateLevel(id(16))).toBe(true);
+    expect(level(id(16)).levelstatus).toBe(false);
+    expect(gradePoints(id(4))).toBe(0);
+  });
+
   it("switching a level on is never refused, whatever else is on", async () => {
     await new LevelBusiness().deavtivateLevel(B);
     expect(await new LevelBusiness().activateLevel(C)).toBe(true);
