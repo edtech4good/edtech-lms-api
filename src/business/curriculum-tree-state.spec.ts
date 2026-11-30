@@ -4,6 +4,12 @@ import { questions } from "src/models/data-models/questions";
 import { documents } from "src/models/data-models/documents";
 import { contenttranslations } from "src/models/data-models/contenttranslations";
 import { lessonplans } from "src/models/data-models/lessonplan";
+import { lessonlearningdocuments } from "src/models/data-models/lessonlearningdocuments";
+import { curriculumbaseline } from "src/models/data-models/curriculumbaseline";
+import { Permission } from "src/models/enums/permissions.enum";
+import { deleteTranslations } from "./content-translations";
+import { BaselineQuestionBusiness } from "./baslinequestion.business";
+import { LessonBusiness } from "./lesson.business";
 import { lessonpracticequestions } from "src/models/data-models/lessonpracticequestions";
 import { lessonquizquestions } from "src/models/data-models/lessonquizquestions";
 import { levelquizquestions } from "src/models/data-models/levelquizquestions";
@@ -24,14 +30,16 @@ import { LevelQuizQuestionBusiness } from "./levelquizquestion.business";
 const db = new ContentFake();
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const X = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const org: OrgContext = { organisationid: X, isplatform: false, permissions: [] };
+// a fresh context for each test: the ids in scope are read once per context, and these tests add rows
+let org: OrgContext = { organisationid: X, isplatform: false, permissions: [] };
 
 const C1 = id(1), C2 = id(2), C3 = id(3);
 const G1 = id(11), G2 = id(12), G3 = id(13);
 const V1 = id(21), V2 = id(22), V3 = id(23);
 const L1 = id(31), L2 = id(32), L3 = id(33), L4 = id(34);
 const LN1 = id(41), PL1 = id(42), PR1 = id(43), QZ1 = id(44);
-const Q1 = id(51), Q2 = id(52), Q3 = id(53), D1 = id(61);
+const Q1 = id(51), Q2 = id(52), Q3 = id(53), D1 = id(61), BL1 = id(82), BQ1 = id(83);
+const Y = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 const BEFORE = new Date("2026-10-01T08:00:00.000Z");
 const PUBLISHED = new Date("2026-11-01T10:00:00.250Z");
@@ -67,12 +75,16 @@ const seed = () => {
   // V1's own quiz: two question links, one switched off
   db.add("levelquizquestions", { levelquizquestionid: id(74), levelid: V1, questionid: Q3, levelquizquestionstatus: true, levelquizquestionorder: 1 });
   db.add("levelquizquestions", { levelquizquestionid: id(75), levelid: V1, questionid: Q1, levelquizquestionstatus: false, levelquizquestionorder: 2 });
+  // a baseline of C1 with one question (they are in the publication)
+  db.add("curriculumbaseline", { curriculumbaselineid: BL1, curriculumid: C1, baselineid: id(81), baselinename: "ការវាស់វែង", isdeleted: false, ...stamp() });
+  db.add("baselinequestion", { baselinequestionid: BQ1, curriculumbaselineid: BL1, questionid: Q1, baselinequestionstatus: true, baselinequestionorder: 1, isdeleted: false, ...stamp() });
   db.publish(C1, X, "published", PUBLISHED);
   db.publish(C3, X, "published", new Date("2026-10-15T00:00:00Z"));
   db.publish(C3, X, "withdrawn", new Date("2026-10-16T00:00:00Z"));
 };
 
 beforeEach(() => {
+  org = { organisationid: X, isplatform: false, permissions: [] };
   jest.restoreAllMocks();
   db.install();
   seed();
@@ -137,7 +149,7 @@ describe("the tree's new fields", () => {
   });
 
   it("reads the new fields in a fixed number of queries however many curricula there are", async () => {
-    const calls = () => [questions, documents, contenttranslations, lessonplans, lessonpracticequestions, lessonquizquestions, levelquizquestions, organisations].map((m) => (m.findAll as unknown as jest.Mock).mock.calls.length);
+    const calls = () => [questions, documents, contenttranslations, lessonplans, lessonpracticequestions, lessonquizquestions, levelquizquestions, organisations, curriculumbaseline].map((m) => (m.findAll as unknown as jest.Mock).mock.calls.length);
     jest.clearAllMocks();
     await buildCurriculumTree(org);
     const small = calls();
@@ -150,9 +162,12 @@ describe("the tree's new fields", () => {
       db.publish(c, X, "published", PUBLISHED);
     }
     jest.clearAllMocks();
+    // a fresh context: the ids in scope are read once per context, and that read counts too
+    org = { organisationid: X, isplatform: false, permissions: [] };
     await buildCurriculumTree(org);
     expect(calls()).toEqual(small);
-    expect(small).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
+    // one read of each table, and the baselines' ids read once more for the scope of the baseline questions
+    expect(small).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 2]);
   });
 
   it("reads no state tables when no shown curriculum is published", async () => {
@@ -234,7 +249,7 @@ describe("the state of each node", () => {
 
   it("counts a translation edited after the publication, of the node itself or of something below it", async () => {
     const t = (tablename: string, rowid: string, at: Date) =>
-      db.add("contenttranslations", { translationid: id(900 + db.tables.contenttranslations.length), tablename, rowid, field: "x", subkey: "", language: "km", text: "ខ្មែរ", sourcehash: "h", lastupdated: at });
+      db.add("contenttranslations", { translationid: id(900 + db.tables.contenttranslations.length), organisationid: X, tablename, rowid, field: "x", subkey: "", language: "km", text: "ខ្មែរ", sourcehash: "h", lastupdated: at });
     t("lessonlearnings", LN1, AFTER);
     expect(await statesOf()).toEqual({ ...ALL_PUBLISHED, L1: "changed", V1: "changed", G1: "changed", C1: "changed" });
     db.install();
@@ -310,5 +325,161 @@ describe("writes that carry no edit time of their own stamp the row that owns th
 
   it("switching a grade on or off marks it and the curriculum", async () => {
     expect(await afterWrite(() => new GradeBusiness().deavtivateGrade(G2))).toEqual({ ...ALL_PUBLISHED, G2: "changed", C1: "changed" });
+  });
+});
+
+/** A second curriculum, published at its own time (C4: grade G4, level V4, lesson L5, with a learning item whose document is linked). */
+const C4 = id(4), G4 = id(15), V4 = id(24), L5 = id(36);
+const PUBLISHED_LATER = new Date("2026-11-05T10:00:00.000Z");
+const MIDDLE = new Date("2026-11-03T08:00:00.000Z");
+const addC4 = () => {
+  db.add("curriculums", { curriculumid: C4, curriculumname: "វិទ្យាសាស្ត្រ", organisationid: X, curriculumstatus: true, ...stamp() });
+  db.add("grades", { gradeid: G4, curriculumid: C4, gradename: "Grade four", gradeorder: 1, gradestatus: true, ...stamp() });
+  db.add("levels", { levelid: V4, gradeid: G4, levelname: "Level four", levelorder: 1, levelstatus: true, ...stamp() });
+  db.add("lessons", { lessonid: L5, levelid: V4, lessonname: "Lesson five", lessonorder: 1, lessonstatus: true, ...stamp() });
+  db.publish(C4, X, "published", PUBLISHED_LATER);
+};
+const stateOfCurriculum = async (c: string) => (await buildCurriculumTree(org)).find((x: any) => x.curriculumid === c).state;
+
+describe("two published curricula each compare against their own publication", () => {
+  beforeEach(addC4);
+
+  it("reads an edit made between the two publications as changed for the earlier one and published for the later one", async () => {
+    edit("lessons", "lessonid", L1, MIDDLE);
+    edit("lessons", "lessonid", L5, MIDDLE);
+    expect(await stateOfCurriculum(C1)).toBe("changed");
+    expect(await stateOfCurriculum(C4)).toBe("published");
+    const c4 = (await buildCurriculumTree(org, C4))[0];
+    expect([c4.state, c4.grades[0].state, c4.grades[0].levels[0].state, c4.grades[0].levels[0].lessons[0].state]).toEqual(["published", "published", "published", "published"]);
+    // an edit after the later publication reads changed there too
+    edit("lessons", "lessonid", L5, new Date("2026-11-06T00:00:00Z"));
+    expect(await stateOfCurriculum(C4)).toBe("changed");
+  });
+});
+
+describe("what the state reads is limited to what is shown", () => {
+  it("does not let another organisation's translation, with the same row id, change a node", async () => {
+    db.add("contenttranslations", { translationid: id(950), organisationid: Y, tablename: "lessons", rowid: L1, field: "lessonname", subkey: "", language: "km", text: "ខ្មែរ", sourcehash: "h", lastupdated: AFTER });
+    expect(await statesOf()).toEqual(ALL_PUBLISHED);
+    expect((contenttranslations.findAll as unknown as jest.Mock).mock.calls).toHaveLength(1);
+    // the same row written by the shown curriculum's own organisation is read
+    db.add("contenttranslations", { translationid: id(951), organisationid: X, tablename: "lessons", rowid: L1, field: "lessonname", subkey: "", language: "km", text: "ខ្មែរ", sourcehash: "h", lastupdated: AFTER });
+    expect((await statesOf()).L1).toBe("changed");
+  });
+
+  it("reads the document links of the learning items shown only, in one query", async () => {
+    addC4();
+    const LN9 = id(49);
+    db.add("lessonlearnings", { lessonlearningid: LN9, lessonid: L5, lessonlearningname: "Other curriculum's item", lessonlearningorder: 1, lessonlearningstatus: true, ...stamp() });
+    db.add("lessonlearningdocuments", { lessonlearningdocumentid: id(960), lessonlearningid: LN1, documentid: D1 });
+    db.add("lessonlearningdocuments", { lessonlearningdocumentid: id(961), lessonlearningid: LN9, documentid: D1 });
+    jest.clearAllMocks();
+    await buildCurriculumTree(org, C1);
+    const findAll = lessonlearningdocuments.findAll as unknown as jest.Mock;
+    expect(findAll.mock.calls).toHaveLength(1);
+    const read = (await findAll.mock.results[0].value) as Array<{ lessonlearningid: string }>;
+    expect(read.map((r) => r.lessonlearningid)).toEqual([LN1]);
+  });
+});
+
+describe("a move leaves a change behind in the place it left", () => {
+  beforeEach(addC4);
+  // after the later curriculum's publication
+  const atAfter = async (write: () => Promise<unknown>) => {
+    jest.useFakeTimers({ now: new Date("2026-11-06T08:00:00.000Z"), doNotFake: ["nextTick", "setImmediate", "setTimeout", "setInterval", "clearTimeout", "clearInterval", "queueMicrotask"] });
+    try {
+      await write();
+    } finally {
+      jest.useRealTimers();
+    }
+  };
+  const user = { lmsuserid: id(7) } as never;
+
+  it("a lesson moved to a level of another curriculum marks the level it left and, through it, the source curriculum", async () => {
+    expect(await stateOfCurriculum(C4)).toBe("published");
+    await atAfter(() => new LessonBusiness().updateLesson({ ...row("lessons", "lessonid", L5), lessonid: L5, levelid: V1 } as never, user));
+    const c4 = (await buildCurriculumTree(org, C4))[0];
+    expect([c4.state, c4.grades[0].state, c4.grades[0].levels[0].state]).toEqual(["changed", "changed", "changed"]);
+    expect(row("levels", "levelid", V4).updated_by).toBe(id(7));
+  });
+
+  it("a grade moved to another curriculum marks the curriculum it left", async () => {
+    expect(await stateOfCurriculum(C4)).toBe("published");
+    await atAfter(() => new GradeBusiness().updateGrade({ ...row("grades", "gradeid", G4), gradeid: G4, curriculumid: C1 } as never, user));
+    expect(await stateOfCurriculum(C4)).toBe("changed");
+    expect(row("curriculums", "curriculumid", C4).updated_by).toBe(id(7));
+  });
+});
+
+describe("a translation deleted for good marks the row that owned it", () => {
+  const may: OrgContext = { organisationid: X, isplatform: false, permissions: [Permission.UPDATE_LESSON] };
+  const atAfter = async (write: () => Promise<unknown>) => {
+    jest.useFakeTimers({ now: AFTER, doNotFake: ["nextTick", "setImmediate", "setTimeout", "setInterval", "clearTimeout", "clearInterval", "queueMicrotask"] });
+    try {
+      return await write();
+    } finally {
+      jest.useRealTimers();
+    }
+  };
+  beforeEach(() => {
+    db.add("contenttranslations", { translationid: id(970), organisationid: X, tablename: "lessons", rowid: L1, field: "lessonname", subkey: "", language: "km", text: "ខ្មែរ", sourcehash: "h", lastupdated: BEFORE });
+  });
+
+  it("the lesson and its ancestors read changed", async () => {
+    expect(await statesOf()).toEqual(ALL_PUBLISHED);
+    const result = (await atAfter(() => deleteTranslations(may, "lessons", L1, "km"))) as { deleted: number };
+    expect(result.deleted).toBe(1);
+    expect(await statesOf()).toEqual({ ...ALL_PUBLISHED, L1: "changed", V1: "changed", G1: "changed", C1: "changed" });
+  });
+
+  it("deleting a language that has none writes nothing", async () => {
+    const result = (await atAfter(() => deleteTranslations(may, "lessons", L1, "fr"))) as { deleted: number };
+    expect(result.deleted).toBe(0);
+    expect(await statesOf()).toEqual(ALL_PUBLISHED);
+  });
+});
+
+describe("a curriculum's baselines are part of its state", () => {
+  const onlyCurriculumChanged = { ...ALL_PUBLISHED, C1: "changed" };
+
+  it("are published when untouched", async () => {
+    expect(await statesOf()).toEqual(ALL_PUBLISHED);
+  });
+
+  it("a baseline edited, a baseline question edited, a baseline question deleted and a baseline added each mark the curriculum and nothing below it", async () => {
+    edit("curriculumbaseline", "curriculumbaselineid", BL1);
+    expect(await statesOf()).toEqual(onlyCurriculumChanged);
+    db.install();
+    seed();
+    edit("baselinequestion", "baselinequestionid", BQ1);
+    expect(await statesOf()).toEqual(onlyCurriculumChanged);
+    db.install();
+    seed();
+    row("baselinequestion", "baselinequestionid", BQ1).isdeleted = true;
+    row("baselinequestion", "baselinequestionid", BQ1).deleted_at = AFTER;
+    expect(await statesOf()).toEqual(onlyCurriculumChanged);
+    db.install();
+    seed();
+    db.add("curriculumbaseline", { curriculumbaselineid: id(84), curriculumid: C1, baselineid: id(85), baselinename: "New", isdeleted: false, ...stamp(AFTER) });
+    expect(await statesOf()).toEqual(onlyCurriculumChanged);
+  });
+
+  it("a baseline question switched off or reordered stamps itself, so the curriculum reads changed", async () => {
+    jest.useFakeTimers({ now: AFTER, doNotFake: ["nextTick", "setImmediate", "setTimeout", "setInterval", "clearTimeout", "clearInterval", "queueMicrotask"] });
+    try {
+      await new BaselineQuestionBusiness().deactivate(BQ1);
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(await statesOf()).toEqual(onlyCurriculumChanged);
+    db.install();
+    seed();
+    jest.useFakeTimers({ now: AFTER, doNotFake: ["nextTick", "setImmediate", "setTimeout", "setInterval", "clearTimeout", "clearInterval", "queueMicrotask"] });
+    try {
+      await new BaselineQuestionBusiness().updateorderBaselineQuizQuestion(BQ1, 4);
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(await statesOf()).toEqual(onlyCurriculumChanged);
   });
 });

@@ -162,8 +162,9 @@ export class BaselineQuestionBusiness {
       : await baselinequestion.findOne({ where });
     if(temp){
       temp.baselinequestionstatus = true;
+      temp.updated_at = new Date();
       await temp.save({
-        fields: ['baselinequestionstatus']
+        fields: ['baselinequestionstatus', 'updated_at']
       });
       return true;
     }else{
@@ -181,8 +182,9 @@ export class BaselineQuestionBusiness {
       : await baselinequestion.findOne({ where });
     if(temp){
       temp.baselinequestionstatus = false;
+      temp.updated_at = new Date();
       await temp.save({
-        fields: ['baselinequestionstatus']
+        fields: ['baselinequestionstatus', 'updated_at']
       });
       return true;
     }else{
@@ -194,7 +196,8 @@ export class BaselineQuestionBusiness {
     const tempdt = await this.getBaselineQuestionid(baselinequestionid);
     if (tempdt) {
         tempdt.baselinequestionorder = baselinequestionorder;
-        await tempdt.save({ fields: ['baselinequestionorder'] });
+        tempdt.updated_at = new Date();
+        await tempdt.save({ fields: ['baselinequestionorder', 'updated_at'] });
         return true;
     } else {
         return false;

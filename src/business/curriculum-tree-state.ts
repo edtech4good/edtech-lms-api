@@ -7,7 +7,7 @@
  *  - otherwise, with `p` the time of the current publication:
  *    - a node created at or after `p` is `never`;
  *    - a node is `changed` when its own row, or anything below it, was written at or after `p`. Below a node counts
- *      deleted and switched-off descendants, the learning items, plans, practices and quizzes of a lesson, the bank
+ *      deleted and switched-off descendants (a curriculum's baselines and their questions too: they are in the publication), the learning items, plans, practices and quizzes of a lesson, the bank
  *      questions and documents its question links and items point at, and the translations of any of these;
  *    - otherwise it is `published`;
  *    - a child that is `never` or `changed` makes its parent `changed`.
@@ -67,6 +67,9 @@ export interface TreeRows {
   documents: Array<StampedRow & { documentid: string }>;
   /** Only the translations written at or after the earliest publication need be given. */
   translations: Array<{ tablename: string; rowid: string; lastupdated?: unknown }>;
+  /** A curriculum's baselines (all of them, deleted ones too) and the baseline questions written at or after the earliest publication. */
+  baselines: Array<StampedRow & { curriculumbaselineid: string; curriculumid: string }>;
+  baselinequestions: Array<StampedRow & { curriculumbaselineid?: string }>;
 }
 
 /** Each curriculum's current publication time; absent or null means it has none (never published, or retired). */
@@ -106,6 +109,8 @@ export const treeStates = (rows: TreeRows, publishedat: PublishedAt): TreeStates
   const quizLinks = group(rows.quizquestions, (r) => r.lessonquizid);
   const levelLinks = group(rows.levelquizquestions, (r) => r.levelid);
   const documentLinks = group(rows.learningdocuments, (r) => r.lessonlearningid);
+  const baselinesIn = group(rows.baselines, (r) => r.curriculumid);
+  const baselineQuestionsIn = group(rows.baselinequestions, (r) => r.curriculumbaselineid ?? "");
   const questionTime = new Map(rows.questions.map((q) => [q.questionid, rowTime(q)]));
   const documentTime = new Map(rows.documents.map((d) => [d.documentid, rowTime(d)]));
   // the latest time of any translation of a row, by table and row
@@ -170,7 +175,13 @@ export const treeStates = (rows: TreeRows, publishedat: PublishedAt): TreeStates
       gradeStates.push(gradeState);
     }
     let curriculumState = own(curriculum, "curriculums", curriculum.curriculumid);
-    if (curriculumState === "published" && worst(gradeStates)) curriculumState = "changed";
+    // a baseline or one of its questions, new or edited or deleted since the publication, changes the curriculum (never the grades: they hang from it)
+    const baselineChanged =
+      p !== null &&
+      (baselinesIn.get(curriculum.curriculumid) ?? []).some(
+        (b) => atOrAfter(rowTime(b), p.getTime()) || (baselineQuestionsIn.get(b.curriculumbaselineid) ?? []).some((q) => atOrAfter(rowTime(q), p.getTime())),
+      );
+    if (curriculumState === "published" && (worst(gradeStates) || baselineChanged)) curriculumState = "changed";
     states.curriculums.set(curriculum.curriculumid, curriculumState);
   }
   return states;

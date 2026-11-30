@@ -39,6 +39,7 @@ import { ownedWhere, scopeOf } from "./org-scope";
 import { QuestionBusiness } from "./question.business";
 import { inOwnedSchools } from "./school-scope";
 import { SubjectBusiness } from "./subject.business";
+import { withoutLabelKeys } from "./tier-labels";
 
 /**
  * One organisation's content, as the student API reads it (format 3).
@@ -432,7 +433,8 @@ export const organisationRowOf = (organisation: organisations): OrganisationRow 
     organisationcode: code,
     organisationstatus: isTrue(organisation.organisationstatus),
     uitheme: organisation.uitheme,
-    brandingconfig: organisation.brandingconfig ?? null,
+    // the label keys are admin-only: the student API's branding allows logo, display name and tile colour
+    brandingconfig: withoutLabelKeys(organisation.brandingconfig),
     settingsconfig: organisation.settingsconfig ?? null,
     contentlanguage: organisation.contentlanguage ?? null,
     isdeleted: isTrue(organisation.isdeleted),

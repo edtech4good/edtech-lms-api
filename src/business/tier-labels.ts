@@ -1,4 +1,5 @@
 import {
+  LABEL_KEYS,
   LABEL_PRESETS,
   LABEL_PRESET_NAMES,
   LabelPresetName,
@@ -117,4 +118,22 @@ export const applyLabelChanges = (stored: unknown, changes: LabelChanges): Recor
     delete next.labels;
   }
   return Object.keys(next).length === 0 ? null : next;
+};
+
+/**
+ * A stored `brandingconfig` as it may go outward to the student API: the three label keys are removed (the learner
+ * apps do not read them, and the student API's contract for an organisation's branding allows only logo, display name
+ * and tile colour). Every other key is kept as it was. A config that held nothing but label keys becomes null. The
+ * stored value is not changed.
+ */
+export const withoutLabelKeys = (brandingconfig: object | null | undefined): object | null => {
+  if (!isPlainObject(brandingconfig)) {
+    return brandingconfig ?? null;
+  }
+  const labelKeys: readonly string[] = LABEL_KEYS;
+  const kept = Object.entries(brandingconfig).filter(([key]) => !labelKeys.includes(key));
+  if (kept.length === Object.keys(brandingconfig).length) {
+    return brandingconfig;
+  }
+  return kept.length === 0 ? null : Object.fromEntries(kept);
 };

@@ -15,6 +15,7 @@ import { buildWhere } from "../services/util.service";
 import { OrgContext } from "src/decorators/org.decorator";
 import { andScope, findOwnedCurriculum, findOwnedGrade } from "./content-scope";
 import { andOrganisation, extractOrganisationFilter } from "./row-owner";
+import { touchRow } from "./touch-content";
 import { andInOwnedSchools } from "./school-scope";
 
 /**
@@ -212,6 +213,7 @@ export class GradeBusiness {
   updateGrade = async (grade: gradesAttributes, user: LmsUserToken) => {
     const tempdt = await this.getGradeid(grade.gradeid);
     if (tempdt) {
+      const previousCurriculumid = tempdt.curriculumid;
       tempdt.gradename = grade.gradename;
       tempdt.gradedescription = grade.gradedescription;
       tempdt.gradeorder = grade.gradeorder;
@@ -223,6 +225,10 @@ export class GradeBusiness {
         fields: ["gradename", "gradedescription", "gradeorder", "curriculumid", "passing_points", 'updated_at', 'updated_by'],
       });
       //await tempdt.reload();
+      if (previousCurriculumid !== tempdt.curriculumid) {
+        // the curriculum it left has lost a grade that no edit time of its own shows (the curriculum tree reads "changed since the publication" from edit times)
+        await touchRow(curriculums, { curriculumid: previousCurriculumid }, undefined, user.lmsuserid);
+      }
       return tempdt;
     } else {
       return null;

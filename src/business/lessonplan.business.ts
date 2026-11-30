@@ -192,11 +192,14 @@ export class LessonPlanBusiness {
       tempdt.documentid = lessonplan.documentid;
       tempdt.lessonplandescription = lessonplan.lessonplandescription;
       tempdt.lessonplanname = lessonplan.lessonplanname;
+      // the model keeps no automatic edit time, so it is set here: the curriculum tree reads "changed since the publication" from it
+      tempdt.updated_at = new Date();
       await tempdt.save({
         fields: [
           "documentid",
           "lessonplandescription",
           "lessonplanname",
+          "updated_at",
         ],
       });
       return true;

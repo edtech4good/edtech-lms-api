@@ -273,6 +273,37 @@ describe("what the sync serves", () => {
     expect((await served()).questions.find((q) => q.questionid === Q(1))!.questiontext).toBe("Question 1, edited again");
   });
 
+  describe("an organisation's stored tier labels", () => {
+    const labelled = (brandingconfig: object) => ({ ...organisation(), brandingconfig }) as unknown as organisations;
+    const LABELS = {
+      labelPreset: "company",
+      labels: { grade: { en: { one: "Cohort", other: "Cohorts" }, km: "ក្រុមសិក្សា" } },
+      hideSingleItemTiers: true,
+    };
+
+    it("never reach the student API: the payload passes the contract and carries no label key, and the logo, name and tile colour stay", async () => {
+      await publish(A);
+      const branding = { logourl: "https://example.org/logo.png", displayname: "សាលាគំរូ", tilecolour: "#aabbcc", ...LABELS };
+      for (const payload of [
+        JSON.parse(JSON.stringify(await buildPublishedOrganisationContent(labelled(branding)))),
+        JSON.parse(JSON.stringify(await buildOrganisationContent(labelled(branding)))),
+      ]) {
+        expect(contentProblems(payload)).toEqual([]);
+        expect(payload.organisations[0].brandingconfig).toEqual({ logourl: "https://example.org/logo.png", displayname: "សាលាគំរូ", tilecolour: "#aabbcc" });
+        expect(JSON.stringify(payload.organisations)).not.toMatch(/labelPreset|labels|hideSingleItemTiers/);
+      }
+    });
+
+    it("alone in a branding config leave null, and the stored config is not changed", async () => {
+      await publish(A);
+      const row = labelled({ ...LABELS });
+      const payload = JSON.parse(JSON.stringify(await buildPublishedOrganisationContent(row)));
+      expect(payload.organisations[0].brandingconfig).toBeNull();
+      expect(contentProblems(payload)).toEqual([]);
+      expect(row.brandingconfig).toEqual(LABELS);
+    });
+  });
+
   it("no table of a payload with every curriculum published repeats an id", async () => {
     await publish(A);
     await publish(B);

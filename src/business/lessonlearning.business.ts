@@ -260,8 +260,8 @@ export class LessonLearningBusiness {
     try {
       for (const [index, id] of lessonlearningids.entries()) {
         await lessonlearnings.update(
-          { lessonlearningorder: index + 1 },
-          { where: { lessonlearningid: id, lessonid }, fields: ["lessonlearningorder"], transaction },
+          { lessonlearningorder: index + 1, updated_at: new Date() },
+          { where: { lessonlearningid: id, lessonid }, fields: ["lessonlearningorder", "updated_at"], transaction },
         );
       }
       await transaction.commit();
@@ -296,6 +296,9 @@ export class LessonLearningBusiness {
         tempdt.lessonlearningbody = lessonlearning.lessonlearningbody;
         fields.push("lessonlearningbody");
       }
+      // the model keeps no automatic edit time, so it is set here: the curriculum tree reads "changed since the publication" from it
+      tempdt.updated_at = new Date();
+      fields.push("updated_at");
       await tempdt.save({ fields });
       return true;
     } else {

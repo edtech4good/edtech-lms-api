@@ -3,6 +3,8 @@ import { Op } from "sequelize";
 import { TRANSLATION_TABLES } from "src/constants/content-translations";
 import { OrgContext } from "src/decorators/org.decorator";
 import { contenttranslations } from "src/models/data-models/contenttranslations";
+import { curriculumbaseline } from "src/models/data-models/curriculumbaseline";
+import { baselinequestion } from "src/models/data-models/baselinequestion";
 import { documents } from "src/models/data-models/documents";
 import { lessonlearningdocuments } from "src/models/data-models/lessonlearningdocuments";
 import { lessonlearnings } from "src/models/data-models/lessonlearnings";
@@ -86,6 +88,8 @@ const STAMPS = ["created_at", "updated_at", "deleted_at"];
  *  - `labels`: `{ labelsresolved, hideSingleItemTiers }` of the curriculum's organisation (tier-labels.ts);
  * and every curriculum, grade, level and lesson carries `state` (`published`, `changed` or `never`: curriculum-tree-state.ts),
  * worked out from edit times against `publishedat` in a fixed number of queries (none when no shown curriculum is published).
+ * Each of those reads is limited to what is shown: the translations to the organisations that own the curricula shown, the
+ * document links to the learning items shown, the baselines to the curricula shown.
  * "Changed since publish" the exact way is NOT on the tree: working it out reads the organisation's whole question and
  * document bank, so it is read on demand from `GET /curriculum/publication/:curriculumid`.
  *
@@ -208,11 +212,33 @@ export const buildCurriculumTree = async (org: OrgContext, only?: string) => {
       where: await andScope(org, "document", writtenSince(["lastupdated"])),
       attributes: ["documentid", "lastupdated", ...STAMPS],
     });
-    const learningDocumentRows = learningRows.length === 0 ? [] : await lessonlearningdocuments.findAll({ where: await andScope(org, "learningdocument", {}), attributes: ["lessonlearningid", "documentid"] });
-    const translationRows = await contenttranslations.findAll({
-      where: { tablename: { [Op.in]: TRANSLATION_TABLES }, lastupdated: { [Op.gte]: since } },
-      attributes: ["tablename", "rowid", "lastupdated"],
+    // the document links of the learning items shown, and the translations of the organisations whose curricula are shown
+    const learningDocumentRows =
+      learningRows.length === 0
+        ? []
+        : await lessonlearningdocuments.findAll({
+            where: await andScope(org, "learningdocument", { lessonlearningid: { [Op.in]: learningRows.map((r) => r.lessonlearningid) } }),
+            attributes: ["lessonlearningid", "documentid"],
+          });
+    const translationRows =
+      ownerIds.length === 0
+        ? []
+        : await contenttranslations.findAll({
+            where: { organisationid: { [Op.in]: ownerIds }, tablename: { [Op.in]: TRANSLATION_TABLES }, lastupdated: { [Op.gte]: since } },
+            attributes: ["tablename", "rowid", "lastupdated"],
+          });
+    // the baselines of the curricula shown (they are in the publication), and the questions of those baselines written since the earliest publication
+    const baselineRows = await curriculumbaseline.findAll({
+      where: await andScope(org, "baseline", { curriculumid: { [Op.in]: shownIds } }),
+      attributes: ["curriculumbaselineid", "curriculumid", ...STAMPS],
     });
+    const baselineQuestionRows =
+      baselineRows.length === 0
+        ? []
+        : await baselinequestion.findAll({
+            where: await andScope(org, "baselinequestion", { curriculumbaselineid: { [Op.in]: baselineRows.map((b) => b.curriculumbaselineid) }, ...writtenSince([]) }),
+            attributes: ["curriculumbaselineid", ...STAMPS],
+          });
     const rows: TreeRows = {
       curriculums: shown,
       grades,
@@ -229,6 +255,8 @@ export const buildCurriculumTree = async (org: OrgContext, only?: string) => {
       questions: questionRows,
       documents: documentRows,
       translations: translationRows,
+      baselines: baselineRows,
+      baselinequestions: baselineQuestionRows,
     };
     nodeStates = treeStates(rows, publishedat);
   }
