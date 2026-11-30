@@ -620,6 +620,27 @@ describe("marking modules imported before markers existed", () => {
     expect(marker(store, OTHER)).toMatchObject({ importedat: sec(50) });
   });
 
+  it("does not replace a marker another run wrote after this one looked, and rolls back", async () => {
+    const store = marked();
+    const conn = fakeConn(store);
+    let looks = 0;
+    const racing = {
+      ...conn,
+      beginTransaction: conn.beginTransaction,
+      commit: conn.commit,
+      rollback: conn.rollback,
+      execute: async (sql: string, params: unknown[] = []) => {
+        if (sql === "SELECT levelid FROM `contentimports` WHERE `levelid` = ?" && params[0] === LEVEL && ++looks === 2) {
+          store.contentimports.push({ levelid: LEVEL, importedat: sec(50), markeredit: sec(5), created_at: sec(50), updated_at: sec(50) });
+        }
+        return conn.execute(sql, params);
+      },
+    };
+    await expect(markModules(racing, { levelids: [LEVEL], now: sec(500) })).rejects.toThrow("never overwritten");
+    expect(marker(store)).toMatchObject({ importedat: sec(50), markeredit: sec(5) });
+    expect(conn.log).toContain("rollback");
+  });
+
   it("writes in one transaction: a failure on the second module leaves the first unmarked", async () => {
     const store = marked();
     const before = snapshot(store);
