@@ -87,7 +87,7 @@ export const showalllesson: RequestValidator = {
 };
 export const reorderlesson: RequestValidator = reorderList("levelid", "Level ID", "lessonids", "Lesson IDs");
 
-/** A partial edit: the same rules as the `PUT`, for the name, the description, the total points and the pass mark (not the level, not the order). */
+/** A partial edit: the `PUT`'s rules for the name and the description; the total points are a whole number from 1 to 100000 and the pass mark from 0 to 100000 (stricter than the `PUT`'s own rules). Not the level, not the order. */
 export const patchlesson: RequestValidator = patchOf(updatelesson, ["lessonname", "lessondescription", "total_points", "passing_points"], {
   // a total of 0 can bring the grade's total to 0
   total_points: patchPoints("Total Points").min(1),

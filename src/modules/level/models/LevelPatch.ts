@@ -6,8 +6,8 @@ export class LevelPatch {
   levelname?: string;
   @ApiPropertyOptional()
   leveldescription?: string | null;
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ description: "A whole number from 0 to 100000." })
   quiz_points?: number;
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ description: "A whole number from 0 to 100000." })
   passing_points?: number;
 }

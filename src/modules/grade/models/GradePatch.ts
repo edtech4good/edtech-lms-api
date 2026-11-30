@@ -6,6 +6,6 @@ export class GradePatch {
   gradename?: string;
   @ApiPropertyOptional()
   gradedescription?: string | null;
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ description: "A whole number from 0 to 100000." })
   passing_points?: number;
 }

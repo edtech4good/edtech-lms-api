@@ -6,8 +6,8 @@ export class LessonPatch {
   lessonname?: string;
   @ApiPropertyOptional()
   lessondescription?: string | null;
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ description: "A whole number from 1 to 100000." })
   total_points?: number;
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ description: "A whole number from 0 to 100000, and not more than the total points." })
   passing_points?: number;
 }

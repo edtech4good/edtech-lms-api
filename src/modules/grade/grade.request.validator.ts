@@ -64,7 +64,7 @@ export { creategrade, updategrade, deletegrade, showgrade, showallgrade, showgra
 const reordergrade: RequestValidator = reorderList("curriculumid", "Curriculum ID", "gradeids", "Grade IDs");
 export { reordergrade };
 
-/** A partial edit: the same rules as the `PUT`, for the name, the description and the pass mark (not the curriculum, not the order). */
+/** A partial edit: the `PUT`'s rules for the name and the description; the pass mark is a whole number from 0 to 100000 (the `PUT`'s own rule for it is looser). Not the curriculum, not the order. */
 export const patchgrade: RequestValidator = patchOf(updategrade, ["gradename", "gradedescription", "passing_points"], {
   passing_points: patchPoints("Lesson Grade Passing Points"),
 });

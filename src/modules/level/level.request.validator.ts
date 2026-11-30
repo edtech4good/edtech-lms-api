@@ -59,7 +59,7 @@ export const showalllevel: RequestValidator = ({
 });
 export const reorderlevel: RequestValidator = reorderList("gradeid", "Grade ID", "levelids", "Level IDs");
 
-/** A partial edit: the same rules as the `PUT`, for the name, the description, the quiz points and the pass mark (not the grade, not the order). */
+/** A partial edit: the `PUT`'s rules for the name and the description; the quiz points and the pass mark are whole numbers from 0 to 100000 (stricter than the `PUT`'s own rules). Not the grade, not the order. */
 export const patchlevel: RequestValidator = patchOf(updatelevel, ["levelname", "leveldescription", "quiz_points", "passing_points"], {
   quiz_points: patchPoints("Lesson Level-Quiz Points"),
   passing_points: patchPoints("Lesson Level Passing Points"),
