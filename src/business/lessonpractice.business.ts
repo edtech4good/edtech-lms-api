@@ -6,6 +6,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { lessonpractices, lessonpracticesAttributes, lessons } from '../models/data-models/init-models';
 import { LessonBusiness } from './lesson.business';
 import { OrgContext } from "src/decorators/org.decorator";
+import { touchRow } from "./touch-content";
 import { andScope, findOwnedPractice, findOwnedLesson } from "./content-scope";
 
 /**
@@ -115,6 +116,7 @@ export class LessonPracticeBusiness {
         const tempdt = await this.getLessonPracticeid(lessonpracticeid);
         if (tempdt) {
             await tempdt.destroy();
+            await touchRow(lessons, { lessonid: tempdt.lessonid });
             const lessonbusiness = new LessonBusiness();
             await lessonbusiness.updatelearningpracticequiz(tempdt.lessonid);
             return true;
@@ -128,6 +130,7 @@ export class LessonPracticeBusiness {
         if (tempdt) {
             tempdt.lessonpracticestatus = true;
             await tempdt.save({ fields: ['lessonpracticestatus'] });
+            await touchRow(lessons, { lessonid: tempdt.lessonid });
             return true;
         } else {
             return false;
@@ -139,6 +142,7 @@ export class LessonPracticeBusiness {
         if (tempdt) {
             tempdt.lessonpracticeorder = lessonpracticeorder;
             await tempdt.save({ fields: ['lessonpracticeorder'] });
+            await touchRow(lessons, { lessonid: tempdt.lessonid });
             return true;
         } else {
             return false;
@@ -150,6 +154,7 @@ export class LessonPracticeBusiness {
         if (tempdt) {
             tempdt.lessonpracticestatus = false;
             await tempdt.save({ fields: ['lessonpracticestatus'] });
+            await touchRow(lessons, { lessonid: tempdt.lessonid });
             return true;
         } else {
             return false;

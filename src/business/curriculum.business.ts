@@ -206,7 +206,8 @@ export class CurriculumBusiness {
     const tempdt = await this.getCurriculumbyid(curriculumid);
     if (tempdt) {
       tempdt.curriculumstatus = true;
-      await tempdt.save({ fields: ["curriculumstatus"] });
+      tempdt.updated_at = new Date();
+      await tempdt.save({ fields: ["curriculumstatus", "updated_at"] });
       return true;
     } else {
       return false;
@@ -217,7 +218,8 @@ export class CurriculumBusiness {
     const tempdt = await this.getCurriculumbyid(curriculumid);
     if (tempdt) {
       tempdt.curriculumstatus = false;
-      await tempdt.save({ fields: ["curriculumstatus"] });
+      tempdt.updated_at = new Date();
+      await tempdt.save({ fields: ["curriculumstatus", "updated_at"] });
       return true;
     } else {
       return false;

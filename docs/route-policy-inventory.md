@@ -30,17 +30,17 @@ pending routes are pinned in
 
 Pending refers only to the organisation boundary; every route keeps the authentication and permission guards shown in the Guards column.
 
-Of **315** routes, **303** are enforced (by a guard: self, global, and platform routes with `PlatformGuard`; or, for an owned or server route, by the spec it names), **12** are not applicable (public) and **0** are pending.
+Of **316** routes, **304** are enforced (by a guard: self, global, and platform routes with `PlatformGuard`; or, for an owned or server route, by the spec it names), **12** are not applicable (public) and **0** are pending.
 
 | Policy | Routes | Enforced | Not applicable | Pending |
 |---|---|---|---|---|
 | public | 12 | 0 | 12 | 0 |
 | self | 5 | 5 | 0 | 0 |
-| owned | 275 | 275 | 0 | 0 |
+| owned | 276 | 276 | 0 | 0 |
 | platform | 18 | 18 | 0 | 0 |
 | server | 0 | 0 | 0 | 0 |
 | global | 5 | 5 | 0 | 0 |
-| **all** | **315** | **303** | **12** | **0** |
+| **all** | **316** | **304** | **12** | **0** |
 
 ## Policies
 
@@ -236,6 +236,7 @@ Routes admitting the API key: 12. Routes admitting a school-user token: 7.
 | DELETE | `/organisation/:organisationid` | OrganisationController.delete | platform | yes |  |  |  | AccessGuard(ACCESS), PlatformGuard, CheckPermissionsGuard[delete_organisation] |  |
 | GET | `/organisation/:organisationid` | OrganisationController.get | platform | yes |  |  |  | AccessGuard(ACCESS), PlatformGuard, CheckPermissionsGuard[view_organisation] |  |
 | PUT | `/organisation/:organisationid` | OrganisationController.update | platform | yes |  |  |  | AccessGuard(ACCESS), PlatformGuard, CheckPermissionsGuard[update_organisation] |  |
+| PUT | `/organisation/labels/:organisationid` | OrganisationController.updatelabels | owned | yes | `src/modules/organisation/organisation-labels.scope.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_organisation] |  |
 | GET | `/organisation/mine` | OrganisationController.mine | self | yes |  |  | yes | AccessGuard(ACCESS) | Reads only the organisation named by the caller's own token. |
 | POST | `/question` | QuestionController.getall | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[view_question] |  |
 | DELETE | `/question/:questionid` | QuestionController.delete | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[delete_question] |  |

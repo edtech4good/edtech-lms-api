@@ -12,6 +12,7 @@ import {
 import { LessonBusiness } from "./lesson.business";
 
 import { OrgContext } from "src/decorators/org.decorator";
+import { touchRow } from "./touch-content";
 import { dbinstance, rollbackQuietly } from "src/services/dbservice";
 import { ValidationException } from "src/models/ValidationException";
 import { andScope, findOwnedLearning, findOwnedLesson } from "./content-scope";
@@ -197,6 +198,7 @@ export class LessonLearningBusiness {
     const tempdt = await this.getLessonLearningid(lessonlearningid);
     if (tempdt) {
       await tempdt.destroy();
+      await touchRow(lessons, { lessonid: tempdt.lessonid });
       const lessonbusiness = new LessonBusiness();
       await lessonbusiness.updatelearningpracticequiz(tempdt.lessonid);
       return true;
@@ -210,6 +212,7 @@ export class LessonLearningBusiness {
     if (tempdt) {
       tempdt.lessonlearningstatus = true;
       await tempdt.save({ fields: ["lessonlearningstatus"] });
+      await touchRow(lessons, { lessonid: tempdt.lessonid });
       return true;
     } else {
       return false;
@@ -224,6 +227,7 @@ export class LessonLearningBusiness {
     if (tempdt) {
       tempdt.lessonlearningorder = lessonlearningorder;
       await tempdt.save({ fields: ["lessonlearningorder"] });
+      await touchRow(lessons, { lessonid: tempdt.lessonid });
       return true;
     } else {
       return false;
@@ -304,6 +308,7 @@ export class LessonLearningBusiness {
     if (tempdt) {
       tempdt.lessonlearningstatus = false;
       await tempdt.save({ fields: ["lessonlearningstatus"] });
+      await touchRow(lessons, { lessonid: tempdt.lessonid });
       return true;
     } else {
       return false;

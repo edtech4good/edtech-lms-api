@@ -9,6 +9,16 @@ import {
   TierLabels,
 } from "src/constants/tier-labels";
 
+/**
+ * What a labels update may change (the request validators have checked the shape): a key that is absent is left as it is;
+ * `null` clears a preset or the own labels.
+ */
+export interface LabelChanges {
+  labelPreset?: string | null;
+  labels?: Partial<Record<(typeof TIERS)[number], TierLabel>> | null;
+  hideSingleItemTiers?: boolean;
+}
+
 /** What a school record carries beside its stored `brandingconfig`: the labels as a client shows them. */
 export interface ResolvedLabels {
   labelsresolved: TierLabels;
@@ -67,3 +77,44 @@ export const withResolvedLabels = <T extends { brandingconfig?: unknown }>(schoo
   ...resolveTierLabels(school.brandingconfig),
 });
 
+
+/**
+ * The `brandingconfig` after a labels update: the three label keys (`labelPreset`, `labels`, `hideSingleItemTiers`) set as
+ * the changes say, and every other key (logo, display name) as it was. The labels sent replace the own labels AS A SET and
+ * each tier WHOLE (deliberate: the admin sends the full set). What is returned is built from the named keys only, never
+ * from the request object. With no key left it is null, not an empty object.
+ */
+export const applyLabelChanges = (stored: unknown, changes: LabelChanges): Record<string, unknown> | null => {
+  const next: Record<string, unknown> = isPlainObject(stored) ? Object.fromEntries(Object.entries(stored)) : {};
+  if (changes.labelPreset === null) {
+    delete next.labelPreset;
+  } else if (typeof changes.labelPreset === "string") {
+    next.labelPreset = changes.labelPreset;
+  }
+  if (changes.labels === null) {
+    delete next.labels;
+  } else if (changes.labels !== undefined) {
+    const own: Record<string, TierLabel> = {};
+    for (const tier of TIERS) {
+      const label = changes.labels[tier];
+      if (label !== undefined) {
+        const one = label.en.one.trim();
+        const other = label.en.other.trim();
+        own[tier] = label.km === undefined ? { en: { one, other } } : { en: { one, other }, km: label.km.trim() };
+      }
+    }
+    next.labels = own;
+  }
+  if (typeof changes.hideSingleItemTiers === "boolean") {
+    // only `true` is stored: "off" is the same as absent
+    if (changes.hideSingleItemTiers) {
+      next.hideSingleItemTiers = true;
+    } else {
+      delete next.hideSingleItemTiers;
+    }
+  }
+  if (typeof next.labels === "object" && next.labels !== null && Object.keys(next.labels).length === 0) {
+    delete next.labels;
+  }
+  return Object.keys(next).length === 0 ? null : next;
+};

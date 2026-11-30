@@ -245,7 +245,8 @@ export class GradeBusiness {
     const tempdt = await this.getGradeid(gradeid);
     if (tempdt) {
       tempdt.gradestatus = true;
-      await tempdt.save({ fields: ["gradestatus"] });
+      tempdt.updated_at = new Date();
+      await tempdt.save({ fields: ["gradestatus", "updated_at"] });
       return true;
     } else {
       return false;
@@ -256,7 +257,8 @@ export class GradeBusiness {
     const tempdt = await this.getGradeid(gradeid);
     if (tempdt) {
       tempdt.gradestatus = false;
-      await tempdt.save({ fields: ["gradestatus"] });
+      tempdt.updated_at = new Date();
+      await tempdt.save({ fields: ["gradestatus", "updated_at"] });
       return true;
     } else {
       return false;

@@ -238,7 +238,8 @@ export class LessonBusiness {
     const tempdt = await this.getLessonid(lessonid);
     if (tempdt) {
       tempdt.lessonstatus = true;
-      await tempdt.save({ fields: ["lessonstatus"] });
+      tempdt.updated_at = new Date();
+      await tempdt.save({ fields: ["lessonstatus", "updated_at"] });
       // a lesson that is switched on is in its level's points
       await this.updatePoints(undefined, tempdt.levelid);
       return true;
@@ -251,7 +252,8 @@ export class LessonBusiness {
     const tempdt = await this.getLessonid(lessonid);
     if (tempdt) {
       tempdt.lessonstatus = false;
-      await tempdt.save({ fields: ["lessonstatus"] });
+      tempdt.updated_at = new Date();
+      await tempdt.save({ fields: ["lessonstatus", "updated_at"] });
       // a lesson that is switched off is not (a learner reaches none)
       await this.updatePoints(undefined, tempdt.levelid);
       return true;

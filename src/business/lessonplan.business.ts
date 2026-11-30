@@ -9,6 +9,7 @@ import {
 import { lessonplans, lessonplansAttributes } from "src/models/data-models/lessonplan";
 import { LessonPlanBase } from "src/modules/lesson/models/LessonPlansResponse";
 import { OrgContext } from "src/decorators/org.decorator";
+import { touchRow } from "./touch-content";
 import { andScope, findOwnedPlan, findOwnedLesson } from "./content-scope";
 
 /**
@@ -148,6 +149,7 @@ export class LessonPlanBusiness {
     const tempdt = await this.getLessonPlanid(lessonplanid);
     if (tempdt) {
       await tempdt.destroy();
+      await touchRow(lessons, { lessonid: tempdt.lessonid });
       return true;
     } else {
       return false;
@@ -159,6 +161,7 @@ export class LessonPlanBusiness {
     if (tempdt) {
       tempdt.lessonlearningstatus = true;
       await tempdt.save({ fields: ["lessonlearningstatus"] });
+      await touchRow(lessons, { lessonid: tempdt.lessonid });
       return true;
     } else {
       return false;
@@ -173,6 +176,7 @@ export class LessonPlanBusiness {
     if (tempdt) {
       tempdt.lessonlearningorder = lessonlearningorder;
       await tempdt.save({ fields: ["lessonlearningorder"] });
+      await touchRow(lessons, { lessonid: tempdt.lessonid });
       return true;
     } else {
       return false;
@@ -206,6 +210,7 @@ export class LessonPlanBusiness {
     if (tempdt) {
       tempdt.lessonlearningstatus = false;
       await tempdt.save({ fields: ["lessonlearningstatus"] });
+      await touchRow(lessons, { lessonid: tempdt.lessonid });
       return true;
     } else {
       return false;

@@ -11,6 +11,7 @@ import {
 } from "../models/data-models/init-models";
 
 import { OrgContext } from "src/decorators/org.decorator";
+import { touchRow } from "./touch-content";
 import { andScope, findOwnedQuizQuestion, findOwnedQuiz } from "./content-scope";
 
 /**
@@ -26,7 +27,9 @@ export class LessonQuizQuestionBusiness {
   ) => {
     lessonquizquestion.lessonquizquestionid = uuidv4();
     lessonquizquestion.lessonquizquestionstatus = true;
-    return await lessonquizquestions.create(lessonquizquestion);
+    const created = await lessonquizquestions.create(lessonquizquestion);
+    await touchRow(lessonquizzes, { lessonquizid: lessonquizquestion.lessonquizid });
+    return created;
   };
   getLessonQuizQuestionbyid = async (lessonquizquestionid: string) => {
     if (this.org) {
@@ -166,6 +169,7 @@ export class LessonQuizQuestionBusiness {
     const tempdt = await this.getLessonQuizQuestionid(lessonquizquestionid);
     if (tempdt) {
       await tempdt.destroy();
+      await touchRow(lessonquizzes, { lessonquizid: tempdt.lessonquizid });
       return true;
     } else {
       return false;
@@ -177,6 +181,7 @@ export class LessonQuizQuestionBusiness {
     if (tempdt) {
       tempdt.lessonquizquestionstatus = true;
       await tempdt.save({ fields: ["lessonquizquestionstatus"] });
+      await touchRow(lessonquizzes, { lessonquizid: tempdt.lessonquizid });
       return true;
     } else {
       return false;
@@ -191,6 +196,7 @@ export class LessonQuizQuestionBusiness {
     if (tempdt) {
       tempdt.lessonquizquestionorder = lessonquizquestionorder;
       await tempdt.save({ fields: ["lessonquizquestionorder"] });
+      await touchRow(lessonquizzes, { lessonquizid: tempdt.lessonquizid });
       return true;
     } else {
       return false;
@@ -202,6 +208,7 @@ export class LessonQuizQuestionBusiness {
     if (tempdt) {
       tempdt.lessonquizquestionstatus = false;
       await tempdt.save({ fields: ["lessonquizquestionstatus"] });
+      await touchRow(lessonquizzes, { lessonquizid: tempdt.lessonquizid });
       return true;
     } else {
       return false;
