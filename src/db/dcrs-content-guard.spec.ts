@@ -6,10 +6,12 @@
  * session's time zone, the two kinds of time column and a transaction that rolls back. Fixture names are invented.
  */
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
+import { spawnSync } from "child_process";
 
 /* eslint-disable @typescript-eslint/no-var-requires */
-const { latestEditTime, guardModules, recordImport, markerHook, markModules, MarkRefused } = require("../../scripts/lib/dcrs-content-guard");
+const { latestEditTime, guardModules, recordImport, markerHook, markModules, MarkRefused, findImportedLevels, MODULE_SCAN_LIMIT } = require("../../scripts/lib/dcrs-content-guard");
 const { applyPlan } = require("../../scripts/lib/dcrs-content-apply");
 /* eslint-enable @typescript-eslint/no-var-requires */
 
@@ -18,18 +20,18 @@ type Store = Record<string, Row[]>;
 
 const COLUMNS: Record<string, string[]> = {
   organisations: ["organisationid", "contentlanguage"],
-  levels: ["levelid", "levelname", "created_at", "updated_at", "deleted_at"],
+  levels: ["levelid", "gradeid", "levelname", "created_at", "updated_at", "deleted_at"],
   lessons: ["lessonid", "levelid", "lessonname", "lessonorder", "isdeleted", "created_at", "updated_at", "deleted_at"],
   lessonlearnings: ["lessonlearningid", "lessonid", "documentid", "lessonlearningname", "created_at", "updated_at", "deleted_at"],
   lessonplans: ["lessonplanid", "lessonid", "documentid", "lessonplanname", "created_at", "updated_at", "deleted_at"],
   lessonpractices: ["lessonpracticeid", "lessonid", "lessonpracticename", "created_at", "updated_at", "deleted_at"],
   lessonquizzes: ["lessonquizid", "lessonid", "lessonquizname", "created_at", "updated_at", "deleted_at"],
   lessonlearningdocuments: ["lessonlearningid", "documentid"],
-  documents: ["documentid", "documentname", "created_at", "updated_at", "deleted_at"],
+  documents: ["documentid", "documentname", "created_at", "updated_at", "deleted_at", "lastupdated"],
   lessonpracticequestions: ["lessonpracticeid", "questionid", "lessonpracticequestionstatus"],
   lessonquizquestions: ["lessonquizid", "questionid", "lessonquizquestionstatus"],
   levelquizquestions: ["levelid", "questionid", "levelquizquestionstatus"],
-  questions: ["questionid", "questiontext", "isdeleted", "created_at", "updated_at", "deleted_at"],
+  questions: ["questionid", "questiontext", "isdeleted", "created_at", "updated_at", "deleted_at", "lastupdated"],
   contenttranslations: ["tablename", "rowid", "text", "lastupdated"],
   contentimports: ["levelid", "importedat", "markeredit", "created_at", "updated_at"],
 };
@@ -40,6 +42,8 @@ const COLUMNS: Record<string, string[]> = {
  */
 const DATETIME_COLUMNS: Record<string, string[]> = {
   contenttranslations: ["lastupdated"],
+  documents: ["lastupdated"],
+  questions: ["lastupdated"],
   contentimports: ["importedat", "markeredit", "created_at", "updated_at"],
 };
 const isDatetime = (table: string, column: string) => DATETIME_COLUMNS[table]?.includes(column) ?? false;
@@ -347,6 +351,8 @@ describe("the importer's guard: a module edited in the admin since its last impo
     ["the document of a learning item edited", (s, at) => Object.assign(s.documents.find((d) => d.documentid === "level-a-doc2")!, { documentname: "edited", updated_at: at })],
     ["the document of a plan edited", (s, at) => Object.assign(s.documents.find((d) => d.documentid === "level-a-pdoc1")!, { documentname: "edited", updated_at: at })],
     ["an extra document of a learning item edited", (s, at) => Object.assign(s.documents.find((d) => d.documentid === "level-a-xdoc1")!, { documentname: "edited", updated_at: at })],
+    ["a question's lastupdated moved (its audit columns untouched)", (s, at) => Object.assign(s.questions[0], { lastupdated: at })],
+    ["a document's lastupdated moved (its audit columns untouched)", (s, at) => Object.assign(s.documents.find((d) => d.documentid === "level-a-doc2")!, { lastupdated: at })],
     ["the document of a learning item deleted", (s, at) => Object.assign(s.documents.find((d) => d.documentid === "level-a-doc1")!, { deleted_at: at })],
   ];
 
@@ -652,6 +658,127 @@ describe("marking modules imported before markers existed", () => {
   });
 });
 
+describe("--all-unmarked finds the importer's levels without a fixed upper bound on module numbers", () => {
+  const GRADE = "grade-x";
+  const idOf = (n: number) => `module-${n}-level`;
+  const withLevels = (ids: string[], gradeOf: (id: string) => string = () => GRADE): Store => ({
+    levels: ids.map((levelid) => ({ levelid, gradeid: gradeOf(levelid), levelname: `name ${levelid}`, ...audit(sec(1)) })),
+    contentimports: [],
+  });
+
+  it("finds a level made for a high module number, and lists a level under the grade that no scanned number explains", async () => {
+    const store = withLevels([idOf(1), idOf(37), idOf(4999), "hand-made-level"]);
+    const found = await findImportedLevels(fakeConn(store), { gradeid: GRADE, levelIdOf: idOf, limit: 5000 });
+    expect(found.levelids).toEqual([idOf(1), idOf(37), idOf(4999)]);
+    expect(found.unexplained).toEqual(["hand-made-level"]);
+    expect(found.scanned).toBe(5000);
+  });
+
+  it("does not look at a level under another grade", async () => {
+    const store = withLevels([idOf(2), "other-grade-level"], (id) => (id === idOf(2) ? GRADE : "grade-y"));
+    const found = await findImportedLevels(fakeConn(store), { gradeid: GRADE, levelIdOf: idOf, limit: 100 });
+    expect(found).toEqual({ levelids: [idOf(2)], unexplained: [], scanned: 100 });
+  });
+
+  it("reports a module number beyond the range as unexplained rather than skipping it silently", async () => {
+    const store = withLevels([idOf(7), idOf(51)]);
+    const found = await findImportedLevels(fakeConn(store), { gradeid: GRADE, levelIdOf: idOf, limit: 50 });
+    expect(found.levelids).toEqual([idOf(7)]);
+    expect(found.unexplained).toEqual([idOf(51)]);
+  });
+
+  it("the default range reaches well past module 50", () => {
+    expect(MODULE_SCAN_LIMIT).toBeGreaterThanOrEqual(1000);
+  });
+});
+
+describe("the marking script: settings, where it writes, and the --yes gate", () => {
+  const scriptPath = path.join(__dirname, "..", "..", "scripts", "dcrs-mark-imported.js");
+  const scriptSource = fs.readFileSync(scriptPath, "utf8");
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { run } = require(scriptPath);
+
+  const ENV = { DB_USER: "u", DB_PASSWORD: "p", DB_HOST: "db.example.test", DB_NAME: "some_db" };
+  const twoModules = () => merge(moduleRows(LEVEL, LEVEL_NAME, "level-a", sec(10)), moduleRows(OTHER, OTHER_NAME, "level-b", sec(20)));
+  const exec = async (store: Store, argv: string[]) => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const conn = fakeConn(store);
+    const code = await run({
+      argv,
+      env: ENV,
+      connect: async (cfg: Row) => {
+        out.push(`connect:${String(cfg.host)}:${String(cfg.database)}`);
+        return { ...conn, end: async () => undefined };
+      },
+      log: (m: string) => out.push(m),
+      error: (m: string) => err.push(m),
+    });
+    return { code, out, err, conn };
+  };
+
+  it("loads .env before it reads any setting", () => {
+    const load = scriptSource.indexOf("dotenv.config(");
+    expect(load).toBeGreaterThan(-1);
+    expect(load).toBeLessThan(scriptSource.indexOf("process.env.DB_USER"));
+    expect(load).toBeLessThan(scriptSource.indexOf("env.DB_USER"));
+  });
+
+  it("takes its settings from .env alone and prints the host and database before it connects", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mark-env-"));
+    try {
+      fs.cpSync(path.join(__dirname, "..", "..", "scripts"), path.join(dir, "scripts"), { recursive: true });
+      fs.symlinkSync(path.join(__dirname, "..", "..", "node_modules"), path.join(dir, "node_modules"));
+      // a port nothing listens on: the connection is refused, which is how the run proves it got past the settings check
+      fs.writeFileSync(path.join(dir, ".env"), "DB_HOST=127.0.0.1\nDB_PORT=1\nDB_USER=someone\nDB_PASSWORD=somesecret\nDB_NAME=invented_db\n");
+      const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("DB_")));
+      const res = spawnSync(process.execPath, [path.join(dir, "scripts", "dcrs-mark-imported.js"), "--all-unmarked", "--yes"], { env: clean, encoding: "utf8", cwd: dir, input: "" });
+      expect(res.stderr).not.toContain("Missing DB_USER");
+      expect(res.stdout.split("\n")[0]).toBe("Database: host 127.0.0.1:1, database invented_db");
+      expect(res.stderr).toMatch(/ECONNREFUSED/);
+      expect(res.status).not.toBe(0);
+      expect(res.stdout + res.stderr).not.toContain("somesecret");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("prints the host and database before it asks the database anything", async () => {
+    const { out, conn } = await exec(twoModules(), [LEVEL, "--yes"]);
+    expect(out[0]).toBe("Database: host db.example.test:3306, database some_db");
+    expect(out.indexOf("connect:db.example.test:some_db")).toBeGreaterThan(0);
+    expect(conn.log.length).toBeGreaterThan(0);
+  });
+
+  it("without --yes writes nothing and says it is a dry run", async () => {
+    const store = twoModules();
+    const before = snapshot(store);
+    const { code, out, conn } = await exec(store, [LEVEL, OTHER]);
+    expect(code).toBe(0);
+    expect(out.some((l) => l.startsWith("No --yes given, so this is a dry run"))).toBe(true);
+    expect(snapshot(store)).toBe(before);
+    expect(conn.log.filter((l) => /^INSERT|^UPDATE|begin|commit/.test(l))).toEqual([]);
+    expect(out.filter((l) => l.includes("would record"))).toHaveLength(3);
+  });
+
+  it("with --yes writes the markers", async () => {
+    const store = twoModules();
+    const { code, out } = await exec(store, [LEVEL, OTHER, "--yes"]);
+    expect(code).toBe(0);
+    expect(store.contentimports.map((r) => r.levelid).sort()).toEqual([LEVEL, OTHER]);
+    expect(marker(store)).toMatchObject({ markeredit: sec(10) });
+    expect(out.some((l) => l.includes("2 module(s) recorded."))).toBe(true);
+  });
+
+  it("--dry-run with --yes still writes nothing", async () => {
+    const store = twoModules();
+    const before = snapshot(store);
+    const { code } = await exec(store, [LEVEL, "--yes", "--dry-run"]);
+    expect(code).toBe(0);
+    expect(snapshot(store)).toBe(before);
+  });
+});
+
 describe("the importer script", () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "..", "scripts", "seed-dcrs-content.js"), "utf8");
   const at = (needle: string) => {
@@ -674,6 +801,8 @@ describe("the importer script", () => {
     expect(source).toContain(defineQ);
     const before = source.slice(at("async function main()"), guard).replace(defineQ, "");
     expect(before).not.toMatch(/\bq\(|\.execute\(|\.query\(|beginTransaction|ensureOrganisation\(|applyPlan\(/);
+    // nor may the connection be handed to any helper (a write can hide in one): no call passes it as an argument before the guard's own call
+    expect(before).not.toMatch(/\(\s*conn\b|\bconn\s*,/);
     // the connection is opened in that stretch, so the check is looking at the right code
     expect(before).toContain("createConnection");
   });

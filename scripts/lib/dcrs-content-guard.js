@@ -13,7 +13,7 @@
  *
  * "The module's latest edit time" is the latest audit time (created, updated, deleted) over: the level; its lessons, switched off or
  * deleted ones too; their learning items, plans, practices and quizzes; the documents those items point at (a learning item's and a plan's
- * `documentid`, and the extra documents of `lessonlearningdocuments`); the bank questions linked from the practices, quizzes and the level
+ * `documentid`, and the extra documents of `lessonlearningdocuments`; their `lastupdated` counts too); the bank questions linked from the practices, quizzes and the level
  * quiz; and the `lastupdated` of any translation of one of these rows. The admin stamps the owner of a link or order change
  * (src/business/touch-content.ts), so those show as the owner's `updated_at`. This is plain JavaScript on purpose: the importer runs
  * under `node` with no TypeScript loader, so it cannot load src/business/curriculum-tree-state.ts. It reads only the columns it needs,
@@ -44,6 +44,8 @@ const utcReading = (ms) => new Date(ms).toISOString().replace("T", " ").replace(
 
 const AUDIT = ["created_at", "updated_at", "deleted_at"];
 const AUDIT_MS = AUDIT.map(tsMs);
+/** `questions` and `documents` also carry a `lastupdated`; both are DATETIME columns holding a UTC reading. */
+const AUDIT_DATETIME_MS = [...AUDIT_MS, utcMs("lastupdated")];
 
 const rowTime = (row) => Math.max(num(row.created_at), num(row.updated_at), num(row.deleted_at), num(row.lastupdated));
 
@@ -97,7 +99,7 @@ async function latestEditTime(conn, levelid) {
   const extraDocuments = await rowsIn(conn, "lessonlearningdocuments", "lessonlearningid", items.learnings, ["documentid"]);
   documentids.push(...extraDocuments.map((r) => r.documentid));
   // the documents the items point at: a replaced or edited file is an edit of the module
-  take(await rowsIn(conn, "documents", "documentid", unique(documentids), ["documentid", ...AUDIT_MS]));
+  take(await rowsIn(conn, "documents", "documentid", unique(documentids), ["documentid", ...AUDIT_DATETIME_MS]));
 
   // the bank questions the practices, the quizzes and the level quiz link, active or not
   const links = [
@@ -106,7 +108,7 @@ async function latestEditTime(conn, levelid) {
     ...(await rowsIn(conn, "levelquizquestions", "levelid", [levelid], ["questionid"])),
   ];
   const questionids = unique(links.map((r) => r.questionid));
-  take(await rowsIn(conn, "questions", "questionid", questionids, ["questionid", ...AUDIT_MS]));
+  take(await rowsIn(conn, "questions", "questionid", questionids, ["questionid", ...AUDIT_DATETIME_MS]));
   translated.set("questions", questionids);
 
   for (const [tablename, ids] of translated) {
@@ -231,8 +233,30 @@ class MarkRefused extends Error {
   }
 }
 
-/** The level ids the importer can have written: one per module number (the importer takes any whole number from 1; this looks at 1 to MAX_MODULES). */
-const MAX_MODULES = 50;
+/**
+ * How far `findImportedLevels` looks for module numbers. A level's id is a hash of its module number, so a module number cannot be read
+ * back from an id; the only way to tell whether an id came from the importer is to compute the id of each number. The importer takes any
+ * whole number from 1, so no fixed range is complete: this one is large, and a level under the importer's grade that no number in it
+ * explains is reported rather than silently skipped.
+ */
+const MODULE_SCAN_LIMIT = 5000;
+
+/**
+ * The levels `--all-unmarked` considers: those under the importer's grade (`gradeid`; the importer writes every level there) whose id is
+ * the id of a module number from 1 to `limit` (`levelIdOf(n)`). Returns `{ levelids, unexplained, scanned }`, where `unexplained` holds the
+ * levels under that grade no scanned number explains. Read-only.
+ */
+async function findImportedLevels(conn, { gradeid, levelIdOf, limit = MODULE_SCAN_LIMIT }) {
+  const [rows] = await conn.execute("SELECT levelid FROM `levels` WHERE `gradeid` = ?", [gradeid]);
+  const present = new Set(rows.map((r) => r.levelid));
+  const levelids = [];
+  for (let n = 1; n <= limit && levelids.length < present.size; n++) {
+    const id = levelIdOf(n);
+    if (present.has(id)) levelids.push(id);
+  }
+  const explained = new Set(levelids);
+  return { levelids, unexplained: [...present].filter((id) => !explained.has(id)), scanned: limit };
+}
 
 /**
  * The marking script's work, for modules loaded before markers existed: records a marker from each module's current latest edit time.
@@ -287,7 +311,8 @@ module.exports = {
   MarkerTableMissing,
   markModules,
   MarkRefused,
-  MAX_MODULES,
+  MODULE_SCAN_LIMIT,
+  findImportedLevels,
   tsMs,
   utcMs,
   utcReading,
