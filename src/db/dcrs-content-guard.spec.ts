@@ -425,6 +425,12 @@ describe("the marker table is checked once, before anything is written", () => {
     expect(err).toMatchObject({ code: "ER_NO_SUCH_TABLE" });
     expect((err as Error).message).toContain("levels");
   });
+
+  it("does not take a missing table that is not the marker table, reported by the check itself, for the marker table missing", async () => {
+    const conn = { execute: async () => Promise.reject(Object.assign(new Error("Table 'db.levels' doesn't exist"), { code: "ER_NO_SUCH_TABLE" })) };
+    const err = await guardModules(conn, [{ levelid: LEVEL }], () => undefined).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "ER_NO_SUCH_TABLE" });
+  });
 });
 
 describe("the comparison does not depend on the MySQL session's time zone", () => {
