@@ -720,14 +720,14 @@ describe("the marking script: settings, where it writes, and the --yes gate", ()
   it("loads .env before it reads any setting", () => {
     const load = scriptSource.indexOf("dotenv.config(");
     expect(load).toBeGreaterThan(-1);
-    expect(load).toBeLessThan(scriptSource.indexOf("process.env.DB_USER"));
+    expect(load).toBeLessThan(scriptSource.indexOf("async function run("));
     expect(load).toBeLessThan(scriptSource.indexOf("env.DB_USER"));
   });
 
   it("takes its settings from .env alone and prints the host and database before it connects", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mark-env-"));
     try {
-      fs.cpSync(path.join(__dirname, "..", "..", "scripts"), path.join(dir, "scripts"), { recursive: true });
+      spawnSync("cp", ["-R", path.join(__dirname, "..", "..", "scripts"), path.join(dir, "scripts")]);
       fs.symlinkSync(path.join(__dirname, "..", "..", "node_modules"), path.join(dir, "node_modules"));
       // a port nothing listens on: the connection is refused, which is how the run proves it got past the settings check
       fs.writeFileSync(path.join(dir, ".env"), "DB_HOST=127.0.0.1\nDB_PORT=1\nDB_USER=someone\nDB_PASSWORD=somesecret\nDB_NAME=invented_db\n");
