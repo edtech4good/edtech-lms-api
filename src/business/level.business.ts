@@ -240,21 +240,27 @@ export class LevelBusiness {
   };
 
   /**
-   * Switching a level off. The last level of a grade that is switched on cannot be: the grade would be worth 0 points and a
-   * learner's progress (points * 100 / grade points) would divide by it. It is refused as every other business rule is (a
-   * ValidationException: 400, the sentence on the `levelid` field). A level that is already off is not refused: it stays off.
+   * Switching a level off. A grade must stay worth more than 0 points: a learner's progress (points * 100 / grade points) would
+   * divide by it. So it is refused when the grade's OTHER levels that are switched on (and not deleted) are worth 0 points in total,
+   * which includes there being no other level on. It is refused as every other business rule is (a ValidationException: 400, the
+   * sentence on the `levelid` field). A level that is already off is not refused: it stays off.
    */
   deavtivateLevel = async (levelid: string) => {
     const tempdt = await this.getLevelid(levelid);
     if (tempdt) {
       if (tempdt.levelstatus) {
-        const othersOn = await levels.count({
+        const others = await levels.findAll({
           where: { gradeid: tempdt.gradeid, isdeleted: false, levelstatus: true, levelid: { [Op.ne]: tempdt.levelid } },
+          attributes: [[fn("sum", col("points")), "points"]],
         });
-        if (othersOn === 0) {
+        const otherPoints = +(others[0]?.points ?? 0);
+        if (otherPoints <= 0) {
           const grade = await grades.findOne({ where: { gradeid: tempdt.gradeid } });
           throw new ValidationException([
-            { field: "levelid", message: `This is the only module switched on in ${grade?.gradename ?? "this grade"}. Switch another module on first.` },
+            {
+              field: "levelid",
+              message: `${grade?.gradename ?? "This grade"} would be worth 0 points with ${tempdt.levelname} switched off. Switch on another module that has lessons first.`,
+            },
           ]);
         }
       }

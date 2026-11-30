@@ -4,8 +4,8 @@ import { LevelBusiness } from "./level.business";
 
 /**
  * Switching a module (a level) on or off in the admin. The Level list carries the two numbers a confirmation needs (the level's own
- * points and its grade's current total, which counts only the levels that are switched on), and the last level of a grade that is
- * switched on cannot be switched off. In-memory tables (ContentFake), no database.
+ * points and its grade's current total, which counts only the levels that are switched on), and a level cannot be switched off when the
+ * grade's other levels that are on would be worth 0 points in total. In-memory tables (ContentFake), no database.
  */
 const db = new ContentFake();
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -49,36 +49,53 @@ describe("the Level list carries the points a switch changes", () => {
   });
 });
 
-describe("the last module that is switched on cannot be switched off", () => {
-  const refusal = (grade: string) => `This is the only module switched on in ${grade}. Switch another module on first.`;
+describe("a grade must stay worth more than 0 points", () => {
+  const refusal = (grade: string, level: string) =>
+    `${grade} would be worth 0 points with ${level} switched off. Switch on another module that has lessons first.`;
 
-  it("is refused with the sentence on the levelid field, and the level and the grade's points stay as they were", async () => {
+  it("is refused when no other module is on, with the sentence on the levelid field; the level and the grade's points stay as they were", async () => {
     await new LevelBusiness().deavtivateLevel(B);
     const before = db.snapshot();
     const error = await new LevelBusiness().deavtivateLevel(A).catch((e) => e);
     expect(error).toBeInstanceOf(ValidationException);
     expect(error.getStatus()).toBe(400);
-    expect(error.fields).toEqual([{ field: "levelid", message: refusal("Grade One") }]);
+    expect(error.fields).toEqual([{ field: "levelid", message: refusal("Grade One", "Alpha") }]);
     expect(level(A).levelstatus).toBe(true);
     expect(gradePoints(G1)).toBe(1200);
     expect(db.snapshot()).toEqual(before);
   });
 
-  it("is refused for a grade's only level, and the sentence names that grade", async () => {
+  it("is refused for a grade's only level, and the sentence names that grade and level", async () => {
     const error = await new LevelBusiness().deavtivateLevel(D).catch((e) => e);
     expect(error).toBeInstanceOf(ValidationException);
-    expect(error.fields[0].message).toBe(refusal("Grade Two"));
+    expect(error.fields[0].message).toBe(refusal("Grade Two", "Delta"));
     expect(level(D).levelstatus).toBe(true);
     expect(gradePoints(G2)).toBe(70);
   });
 
-  it("is allowed while another module of the grade is on, and takes the level's points out of the grade's total", async () => {
+  it("is refused when the only other module that is on is worth 0 points (a module that is on but has no lessons)", async () => {
+    await new LevelBusiness().deavtivateLevel(B);
+    level(B).levelstatus = true;
+    level(B).points = 0;
+    const error = await new LevelBusiness().deavtivateLevel(A).catch((e) => e);
+    expect(error).toBeInstanceOf(ValidationException);
+    expect(error.fields[0].message).toBe(refusal("Grade One", "Alpha"));
+    expect(level(A).levelstatus).toBe(true);
+  });
+
+  it("is allowed while another module that is on is worth more than 0 points, and takes the level's points out of the grade's total", async () => {
     expect(await new LevelBusiness().deavtivateLevel(A)).toBe(true);
     expect(level(A).levelstatus).toBe(false);
     expect(gradePoints(G1)).toBe(3800);
   });
 
-  it("does not count the level itself, a level that is off, or a level that was deleted as another module that is on", async () => {
+  it("is allowed when the module being switched off is worth 0 points and another is worth more", async () => {
+    level(A).points = 0;
+    expect(await new LevelBusiness().deavtivateLevel(A)).toBe(true);
+    expect(level(A).levelstatus).toBe(false);
+  });
+
+  it("does not count the level itself, a level that is off, or a level that was deleted as points that stay", async () => {
     await new LevelBusiness().deavtivateLevel(B);
     db.add("levels", { levelid: id(15), gradeid: G1, levelname: "Echo", levelorder: 4, levelstatus: true, quiz_points: 0, points: 10, isdeleted: true });
     const error = await new LevelBusiness().deavtivateLevel(A).catch((e) => e);
