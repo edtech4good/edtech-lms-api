@@ -17,6 +17,8 @@ export class PatchMergeInterceptor implements NestInterceptor {
     private readonly kind: ContentKind,
     private readonly idParam: string,
     private readonly fields: string[],
+    /** A rule over the whole merged body (what the fields rule cannot say alone); it throws a ValidationException to refuse. */
+    private readonly check?: (merged: Record<string, unknown>) => void,
   ) {}
 
   async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
@@ -26,7 +28,9 @@ export class PatchMergeInterceptor implements NestInterceptor {
     for (const field of this.fields) {
       stored[field] = (row as unknown as Record<string, unknown>)[field];
     }
-    request.body = { ...stored, ...request.body };
+    const merged = { ...stored, ...request.body };
+    this.check?.(merged);
+    request.body = merged;
     return next.handle();
   }
 }

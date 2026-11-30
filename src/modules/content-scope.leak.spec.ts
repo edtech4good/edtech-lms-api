@@ -1228,6 +1228,16 @@ describe("content is confined to the caller's organisation", () => {
   describe("PATCH /grade/:gradeid", () => {
     const url = (id: string) => `/grade/${id}`;
     const row = () => stored("grades", "gradeid", TX.grade);
+    it.each(IN_X)("%s: passing_points must be a whole number from 0 to 100000 (-5, 2.5 and 100001 are 400, nothing written; 0 and 100000 are taken)", async (who) => {
+      for (const bad of [-5, 2.5, 100001]) {
+        expect((await refuses(who, "patch", url(TX.grade), { passing_points: bad })).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: a key named __proto__ or constructor is 400, nothing written", async (who) => {
+      for (const evil of ['{"gradename":"ឈ្មោះថ្មី","__proto__":{"gradeorder":9}}', '{"gradename":"ឈ្មោះថ្មី","constructor":{"x":1}}']) {
+        expect((await refuses(who, "patch", url(TX.grade), JSON.parse(evil))).status).toBe(400);
+      }
+    });
     it.each(IN_X)("%s: a one-field change is 200, and the fields left out are as they were", async (who) => {
       const before = copyOf(row());
       const res = await send(who, "patch", url(TX.grade), { gradename: "ឈ្មោះថ្មី" });
@@ -1487,6 +1497,16 @@ describe("content is confined to the caller's organisation", () => {
   describe("PATCH /level/:levelid", () => {
     const url = (id: string) => `/level/${id}`;
     const row = () => stored("levels", "levelid", TX.level);
+    it.each(IN_X)("%s: quiz_points must be a whole number from 0 to 100000 (-5, 2.5 and 100001 are 400, nothing written; 0 and 100000 are taken)", async (who) => {
+      for (const bad of [-5, 2.5, 100001]) {
+        expect((await refuses(who, "patch", url(TX.level), { quiz_points: bad })).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: passing_points must be a whole number from 0 to 100000 (-5, 2.5 and 100001 are 400, nothing written; 0 and 100000 are taken)", async (who) => {
+      for (const bad of [-5, 2.5, 100001]) {
+        expect((await refuses(who, "patch", url(TX.level), { passing_points: bad })).status).toBe(400);
+      }
+    });
     it.each(IN_X)("%s: a one-field change is 200, and the fields left out are as they were", async (who) => {
       const before = copyOf(row());
       const res = await send(who, "patch", url(TX.level), { levelname: "ឈ្មោះថ្មី" });
@@ -2384,6 +2404,35 @@ describe("content is confined to the caller's organisation", () => {
   describe("PATCH /lesson/:lessonid", () => {
     const url = (id: string) => `/lesson/${id}`;
     const row = () => stored("lessons", "lessonid", TX.lesson);
+    it.each(IN_X)("%s: total_points must be a whole number from 1 to 100000 (0, -5, 2.5 and 100001 are 400, nothing written; 0 and 100000 are taken)", async (who) => {
+      for (const bad of [0, -5, 2.5, 100001]) {
+        expect((await refuses(who, "patch", url(TX.lesson), { total_points: bad })).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: passing_points must be a whole number from 0 to 100000 (-5, 2.5 and 100001 are 400, nothing written; 0 and 100000 are taken)", async (who) => {
+      for (const bad of [-5, 2.5, 100001]) {
+        expect((await refuses(who, "patch", url(TX.lesson), { passing_points: bad })).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: the pass mark cannot be more than the total points: refused with the pass mark named, whichever of the two the request sends", async (who) => {
+      row().total_points = 30;
+      row().passing_points = 20;
+      const mark = (res: request.Response) => {
+        expect(res.status).toBe(400);
+        expect(res.body.fields).toEqual([{ field: "passing_points", message: "The pass mark can't be more than the lesson's total points." }]);
+      };
+      // both sent
+      mark(await refuses(who, "patch", url(TX.lesson), { total_points: 40, passing_points: 41 }));
+      // only the pass mark sent (above the stored total)
+      mark(await refuses(who, "patch", url(TX.lesson), { passing_points: 31 }));
+      // only the total sent, lowered under the stored pass mark
+      mark(await refuses(who, "patch", url(TX.lesson), { total_points: 19 }));
+      // a pass mark equal to the total, and a valid change, are taken
+      expect((await send(who, "patch", url(TX.lesson), { total_points: 25, passing_points: 25 })).status).toBe(200);
+      expect(row()).toMatchObject({ total_points: 25, passing_points: 25 });
+      expect((await send(who, "patch", url(TX.lesson), { total_points: 60 })).status).toBe(200);
+      expect(row()).toMatchObject({ total_points: 60, passing_points: 25 });
+    });
     it.each(IN_X)("%s: a one-field change is 200, and the fields left out are as they were", async (who) => {
       const before = copyOf(row());
       const res = await send(who, "patch", url(TX.lesson), { lessonname: "ឈ្មោះថ្មី" });

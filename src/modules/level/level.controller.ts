@@ -59,6 +59,7 @@ import {
 import { LevelRequest } from "./models/LevelRequest";
 import { LevelPatch } from "./models/LevelPatch";
 import { PatchMergeInterceptor } from "../../interceptors/patch-merge.interceptor";
+import { RejectPrototypeKeysInterceptor } from "src/interceptors/rejectprototypekeys.interceptor";
 import { LevelResponse } from "./models/LevelResponse";
 import { OrgPolicy } from "src/decorators/orgPolicy.decorator";
 import { assertSameOwner, ownerOfGrade, ownerOfLevel } from "src/business/content-owner";
@@ -383,6 +384,7 @@ export class LevelController {
     description: "Server error",
   })
   @UseInterceptors(
+    new RejectPrototypeKeysInterceptor(),
     new SchemaValidationInterceptor(patchlevel),
     new PatchMergeInterceptor("level", "levelid", ["levelname", "leveldescription", "levelorder", "gradeid", "quiz_points", "passing_points"]),
     new BusinessValidationInterceptor([DeleteLevel, EditLevel])

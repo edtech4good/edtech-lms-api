@@ -1,4 +1,4 @@
-import { patchOf } from "src/validators/patch-body";
+import { patchOf, patchPoints } from "src/validators/patch-body";
 import { reorderList } from "src/validators/reorder-list";
 import joi, { SchemaMap } from 'joi';
 import { IPaging } from 'src/models/IPaging';
@@ -60,4 +60,7 @@ export const showalllevel: RequestValidator = ({
 export const reorderlevel: RequestValidator = reorderList("gradeid", "Grade ID", "levelids", "Level IDs");
 
 /** A partial edit: the same rules as the `PUT`, for the name, the description, the quiz points and the pass mark (not the grade, not the order). */
-export const patchlevel: RequestValidator = patchOf(updatelevel, ["levelname", "leveldescription", "quiz_points", "passing_points"]);
+export const patchlevel: RequestValidator = patchOf(updatelevel, ["levelname", "leveldescription", "quiz_points", "passing_points"], {
+  quiz_points: patchPoints("Lesson Level-Quiz Points"),
+  passing_points: patchPoints("Lesson Level Passing Points"),
+});

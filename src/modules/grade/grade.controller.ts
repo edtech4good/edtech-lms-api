@@ -24,6 +24,7 @@ import { GradeGetAllByCurriculumResponse, GradeGetAllResponse, GradeGetResponse 
 import { GradeRequest } from './models/GradeRequest';
 import { GradePatch } from './models/GradePatch';
 import { PatchMergeInterceptor } from '../../interceptors/patch-merge.interceptor';
+import { RejectPrototypeKeysInterceptor } from "src/interceptors/rejectprototypekeys.interceptor";
 import { GradeResponse } from './models/GradeResponse';
 import { OrgPolicy } from "src/decorators/orgPolicy.decorator";
 import { assertSameOwner, ownerOfCurriculum, ownerOfGrade } from "src/business/content-owner";
@@ -378,6 +379,7 @@ export class GradeController {
     description: 'Server error',
   })
   @UseInterceptors(
+    new RejectPrototypeKeysInterceptor(),
     new SchemaValidationInterceptor(patchgrade),
     new PatchMergeInterceptor('grade', 'gradeid', ['gradename', 'gradedescription', 'gradeorder', 'curriculumid', 'passing_points']),
     new BusinessValidationInterceptor([DeleteGrade, EditGrade])

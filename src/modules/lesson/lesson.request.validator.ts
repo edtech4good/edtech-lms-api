@@ -1,8 +1,9 @@
-import { patchOf } from "src/validators/patch-body";
+import { patchOf, patchPoints } from "src/validators/patch-body";
 import { reorderList } from "src/validators/reorder-list";
 import joi, { SchemaMap } from "joi";
 import { IPaging } from "src/models/IPaging";
 import { emptyString } from "src/validators/custom.validator";
+import { ValidationException } from "../../models/ValidationException";
 import { RequestValidator } from "../../models/RequestValidator";
 
 export const createlesson: RequestValidator = {
@@ -87,4 +88,17 @@ export const showalllesson: RequestValidator = {
 export const reorderlesson: RequestValidator = reorderList("levelid", "Level ID", "lessonids", "Lesson IDs");
 
 /** A partial edit: the same rules as the `PUT`, for the name, the description, the total points and the pass mark (not the level, not the order). */
-export const patchlesson: RequestValidator = patchOf(updatelesson, ["lessonname", "lessondescription", "total_points", "passing_points"]);
+export const patchlesson: RequestValidator = patchOf(updatelesson, ["lessonname", "lessondescription", "total_points", "passing_points"], {
+  // a total of 0 can bring the grade's total to 0
+  total_points: patchPoints("Total Points").min(1),
+  passing_points: patchPoints("Lesson Lesson Passing Points"),
+});
+
+/** The rule over a lesson's merged partial edit: the pass mark cannot be more than the total points (the stored value stands in for one the request leaves out). */
+export const passMarkWithinTotal = (merged: Record<string, unknown>): void => {
+  const total = merged.total_points;
+  const pass = merged.passing_points;
+  if (typeof total === "number" && typeof pass === "number" && pass > total) {
+    throw new ValidationException([{ field: "passing_points", message: "The pass mark can't be more than the lesson's total points." }]);
+  }
+};

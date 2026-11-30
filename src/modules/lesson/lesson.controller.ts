@@ -49,7 +49,7 @@ import {
   deletelesson,
   showalllesson,
   showlesson,
-  updatelesson, reorderlesson, patchlesson
+  updatelesson, reorderlesson, patchlesson, passMarkWithinTotal
 } from "./lesson.request.validator";
 import { LessonBase, LessonCreateResponse } from "./models/LessonBase";
 import {
@@ -59,6 +59,7 @@ import {
 import { LessonRequest } from "./models/LessonRequest";
 import { LessonPatch } from "./models/LessonPatch";
 import { PatchMergeInterceptor } from "../../interceptors/patch-merge.interceptor";
+import { RejectPrototypeKeysInterceptor } from "src/interceptors/rejectprototypekeys.interceptor";
 import { LessonResponse } from "./models/LessonResponse";
 import { OrgPolicy } from "src/decorators/orgPolicy.decorator";
 import { assertSameOwner, ownerOfLesson, ownerOfLevel } from "src/business/content-owner";
@@ -391,8 +392,9 @@ export class LessonController {
     description: "Server error",
   })
   @UseInterceptors(
+    new RejectPrototypeKeysInterceptor(),
     new SchemaValidationInterceptor(patchlesson),
-    new PatchMergeInterceptor("lesson", "lessonid", ["lessonname", "lessondescription", "lessonorder", "levelid", "total_points", "passing_points"]),
+    new PatchMergeInterceptor("lesson", "lessonid", ["lessonname", "lessondescription", "lessonorder", "levelid", "total_points", "passing_points"], passMarkWithinTotal),
     new BusinessValidationInterceptor([DeleteLesson, EditLesson])
   )
   @RequirePermissions(Permission.UPDATE_LESSON)

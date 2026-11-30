@@ -68,6 +68,7 @@ import {
 import { CurriculumGetAllResponse } from "./models/CurriculumGetAllResponse";
 import { CurriculumPatch } from "./models/CurriculumPatch";
 import { PatchMergeInterceptor } from "../../interceptors/patch-merge.interceptor";
+import { RejectPrototypeKeysInterceptor } from "src/interceptors/rejectprototypekeys.interceptor";
 import { CurriculumRequest } from "./models/CurriculumRequest";
 import { CurriculumResponse } from "./models/CurriculumResponse";
 import { recognitionForNewCurriculum, recognitionFrom } from "src/business/curriculum-recognition";
@@ -631,6 +632,7 @@ export class CurriculumController {
     description: "Server error",
   })
   @UseInterceptors(
+    new RejectPrototypeKeysInterceptor(),
     new SchemaValidationInterceptor(patchcurriculum),
     new PatchMergeInterceptor("curriculum", "curriculumid", ["curriculumname", "curriculumdescription", "subjectid"]),
     new BusinessValidationInterceptor([DeleteCurriculum, EditCurriculum])
