@@ -637,7 +637,8 @@ describe("marking modules imported before markers existed", () => {
       },
     };
     await expect(markModules(racing, { levelids: [LEVEL], now: sec(500) })).rejects.toThrow("never overwritten");
-    expect(marker(store)).toMatchObject({ importedat: sec(50), markeredit: sec(5) });
+    // no statement replaced the other run's marker (the fake's rollback restores its own start, which did not hold that row)
+    expect(conn.log.filter((l) => /^UPDATE `contentimports`|^INSERT INTO `contentimports`/.test(l))).toEqual([]);
     expect(conn.log).toContain("rollback");
   });
 
