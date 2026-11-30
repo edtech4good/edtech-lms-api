@@ -235,4 +235,48 @@ describe("the points a lesson or level is saved with", () => {
       expect(db.createdIn("levels")).toHaveLength(0);
     });
   });
+
+  describe("numbers sent as strings and the accepted edges", () => {
+    it("refuses a points field sent as a string, on every route, and writes nothing", async () => {
+      const lessonCases: object[] = [{ total_points: "50", passing_points: "80" }, { total_points: "50" }, { passing_points: "20" }];
+      const levelCases: object[] = [{ quiz_points: "25" }, { passing_points: "5" }];
+      for (const over of lessonCases) {
+        const before = db.snapshot();
+        expect((await send("put", `/lesson/${LESSON}`, lessonBody(over))).status).toBe(400);
+        expect(db.snapshot()).toEqual(before);
+        expect((await send("post", "/lesson/create", lessonBody({ lessonname: "មេរៀនទីប្រាំមួយ", lessonorder: 6, ...over }))).status).toBe(400);
+        expect(db.createdIn("lessons")).toHaveLength(0);
+      }
+      for (const over of levelCases) {
+        const before = db.snapshot();
+        expect((await send("put", `/level/${LEVEL}`, levelBody(over))).status).toBe(400);
+        expect(db.snapshot()).toEqual(before);
+        expect((await send("post", "/level/create", levelBody({ levelname: "កម្រិតទីប្រាំ", levelorder: 5, ...over }))).status).toBe(400);
+        expect(db.createdIn("levels")).toHaveLength(0);
+      }
+    });
+
+    it.each([1, 100000])("saves a lesson total of %s", async (total) => {
+      expect((await send("put", `/lesson/${LESSON}`, lessonBody({ total_points: total, passing_points: 0 }))).status).toBe(200);
+      expect(row("lessons", "lessonid", LESSON)).toMatchObject({ total_points: total, passing_points: 0 });
+      const res = await send("post", "/lesson/create", lessonBody({ lessonname: "មេរៀនទីប្រាំពីរ", lessonorder: 7, total_points: total, passing_points: 0 }));
+      expect(res.status).toBe(200);
+      expect(db.createdIn("lessons").slice(-1)[0]).toMatchObject({ total_points: total, passing_points: 0 });
+    });
+
+    it("saves a lesson pass mark of 0 and a pass mark equal to the total", async () => {
+      expect((await send("put", `/lesson/${LESSON}`, lessonBody({ total_points: 100, passing_points: 0 }))).status).toBe(200);
+      expect(row("lessons", "lessonid", LESSON)).toMatchObject({ total_points: 100, passing_points: 0 });
+      expect((await send("put", `/lesson/${LESSON}`, lessonBody({ total_points: 100000, passing_points: 100000 }))).status).toBe(200);
+      expect(row("lessons", "lessonid", LESSON)).toMatchObject({ total_points: 100000, passing_points: 100000 });
+    });
+
+    it.each([0, 100000])("saves a level quiz points of %s", async (quiz) => {
+      expect((await send("put", `/level/${LEVEL}`, levelBody({ quiz_points: quiz, passing_points: 0 }))).status).toBe(200);
+      expect(row("levels", "levelid", LEVEL)).toMatchObject({ quiz_points: quiz, passing_points: 0 });
+      const res = await send("post", "/level/create", levelBody({ levelname: "កម្រិតទីប្រាំមួយ", levelorder: 6, quiz_points: quiz, passing_points: 0 }));
+      expect(res.status).toBe(200);
+      expect(db.createdIn("levels").slice(-1)[0]).toMatchObject({ quiz_points: quiz, passing_points: 0 });
+    });
+  });
 });
