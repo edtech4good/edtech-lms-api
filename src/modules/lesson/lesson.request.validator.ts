@@ -21,9 +21,11 @@ export const createlesson: RequestValidator = {
       .label("Lesson description")
       .allow(null, ""),
     lessonorder: joi.number().integer().required().min(0).label("Lesson order"),
-    total_points: joi.number().integer().default(10).required().min(0).label("Total Points"),
+    // optional: a create without it uses 100, an update without it keeps the stored value (a lesson's total is at least 1)
+    total_points: joi.number().integer().min(1).max(100000).label("Total Points"),
     levelid: joi.string().required().uuid().label("level ID"),
-    passing_points: joi.number().required().label('Lesson Lesson Passing Points'),
+    // optional: a create without it uses 0, an update without it keeps the stored value; never more than the total (checked once both are known)
+    passing_points: joi.number().integer().min(0).max(100000).label('Lesson Lesson Passing Points'),
   }),
 };
 
@@ -44,9 +46,11 @@ export const updatelesson: RequestValidator = {
       .label("Lesson description")
       .allow(null, ""),
     lessonorder: joi.number().integer().required().min(0).label("Lesson order"),
-    total_points: joi.number().integer().default(10).required().min(0).label("Total Points"),
+    // optional: a create without it uses 100, an update without it keeps the stored value (a lesson's total is at least 1)
+    total_points: joi.number().integer().min(1).max(100000).label("Total Points"),
     levelid: joi.string().required().uuid().label("level ID"),
-    passing_points: joi.number().required().label('Lesson Lesson Passing Points'),
+    // optional: a create without it uses 0, an update without it keeps the stored value; never more than the total (checked once both are known)
+    passing_points: joi.number().integer().min(0).max(100000).label('Lesson Lesson Passing Points'),
   }),
   params: joi.object().keys({
     lessonid: joi.string().required().uuid().label("Lesson ID"),

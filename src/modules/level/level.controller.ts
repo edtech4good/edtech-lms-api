@@ -140,8 +140,9 @@ export class LevelController {
       levelstatus: false,
       gradeid: body.gradeid,
       levelorder: body.levelorder,
-      quiz_points: 100,
-      passing_points: 0,
+      // absent: the business class uses its defaults (100 and 0)
+      quiz_points: body.quiz_points,
+      passing_points: body.passing_points,
     };
 
     const data = await new LevelBusiness().createLevel(temp, payload?.user);
@@ -359,8 +360,9 @@ export class LevelController {
       leveldescription: body.leveldescription,
       gradeid: body.gradeid,
       levelorder: body.levelorder,
-      quiz_points: 100,
-      passing_points: 0,
+      // absent: the stored value stands
+      quiz_points: body.quiz_points,
+      passing_points: body.passing_points,
     }, payload?.user);
     return {
       error: false,

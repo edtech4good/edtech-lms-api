@@ -1,4 +1,5 @@
 import { reorderChildren } from "./reorder-children";
+import { assertPassMarkWithinTotal } from "src/validators/lesson-points";
 import { ApiError } from "src/models/ApiError";
 import { ErrorCode } from "src/models/enums/errorcode.enum";
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -34,6 +35,10 @@ export class LessonBusiness {
 
   createLesson = async (lesson: lessonsAttributes, user: any) => {
     lesson.lessonid = uuidv4();
+    // the points the author sent, or the defaults when none were
+    lesson.total_points = lesson.total_points ?? 100;
+    lesson.passing_points = lesson.passing_points ?? 0;
+    assertPassMarkWithinTotal(lesson.total_points, lesson.passing_points);
     lesson.isdeleted = false;
     lesson.lessonstatus = true;
     lesson.created_at = new Date();
@@ -190,12 +195,16 @@ export class LessonBusiness {
     const tempdt = await this.getLessonid(lesson.lessonid);
     if (tempdt) {
       const previousLevelid = tempdt.levelid;
+      // a points field that is not sent keeps the stored value; the pass mark is checked against the combined pair, before anything is set
+      const totalPoints = lesson.total_points ?? tempdt.total_points;
+      const passingPoints = lesson.passing_points ?? tempdt.passing_points;
+      assertPassMarkWithinTotal(totalPoints, passingPoints);
       tempdt.lessonname = lesson.lessonname;
       tempdt.lessondescription = lesson.lessondescription;
       tempdt.lessonorder = lesson.lessonorder;
       tempdt.levelid = lesson.levelid;
-      tempdt.total_points = lesson.total_points ?? 100;
-      tempdt.passing_points = lesson.passing_points ?? 0;
+      tempdt.total_points = totalPoints;
+      tempdt.passing_points = passingPoints;
       tempdt.updated_at = new Date();
       tempdt.updated_by = user?.lmsuserid;
       await tempdt.save({

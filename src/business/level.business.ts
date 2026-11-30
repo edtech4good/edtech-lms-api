@@ -26,6 +26,9 @@ export class LevelBusiness {
 
   createLevel = async (level: levelsAttributes, user: any) => {
     level.levelid = uuidv4();
+    // the points the author sent, or the defaults when none were
+    level.quiz_points = level.quiz_points ?? 100;
+    level.passing_points = level.passing_points ?? 0;
     level.isdeleted = false;
     level.levelstatus = true;
     level.created_by = user?.lmsuserid;
@@ -183,8 +186,9 @@ export class LevelBusiness {
       tempdt.leveldescription = level.leveldescription;
       tempdt.levelorder = level.levelorder;
       tempdt.gradeid = level.gradeid;
-      tempdt.quiz_points = level.quiz_points ?? 10;
-      tempdt.passing_points = level.passing_points ?? 8;
+      // a points field that is not sent keeps the stored value
+      tempdt.quiz_points = level.quiz_points ?? tempdt.quiz_points;
+      tempdt.passing_points = level.passing_points ?? tempdt.passing_points;
       tempdt.updated_at = new Date();
       tempdt.updated_by = user?.lmsuserid;
       await tempdt.save({
