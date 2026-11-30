@@ -215,7 +215,7 @@ describe("the importer's guard: a module edited in the admin since its last impo
     const run = await runImport(store, [LEVEL], importerWrites(store), sec(900));
     expect(run.refusal).toBe(
       [
-        `The module "${LEVEL_NAME}" was edited in the admin at ${sec(500).toISOString()}, after its last import at ${sec(100).toISOString()}.`,
+        `The module "${store.levels[0].levelname}" was edited in the admin at ${sec(500).toISOString()}, after its last import at ${sec(100).toISOString()}.`,
         "Nothing was imported. Importing again could replace or hide those edits, and this import has no option to override that. Review the module in the admin first.",
       ].join("\n"),
     );
