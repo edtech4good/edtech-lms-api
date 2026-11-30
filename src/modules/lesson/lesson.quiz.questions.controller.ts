@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, UseGuards, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiExtraModels, ApiParam, ApiResponse, ApiTags, getSchemaPath } from '@nestjs/swagger';
 import { LessonQuizQuestionBusiness } from 'src/business/lessonquizquestion.business';
 import { RequirePermissions } from 'src/decorators/requirePermissions.decorator';
@@ -12,7 +12,7 @@ import { ResponseBoolean } from 'src/models/ResponseBoolean';
 import { BusinessValidationInterceptor } from '../../interceptors/businessvalidation.interceptor';
 import { DeleteQuestion } from '../question/question.business.validator';
 import { DeleteLessonQuiz, DeleteLessonQuizQuestion, LessonQuizQuestionExists } from './lesson.business.validator';
-import { createlessonquizquestion, getlessonquizid, updateorderlessonquizquestion, updatestatuslessonquizquestion } from './lesson.quiz.request.validator';
+import { createlessonquizquestion, getlessonquizid, updateorderlessonquizquestion, updatestatuslessonquizquestion, reorderlessonquizquestion } from './lesson.quiz.request.validator';
 import { LessonBase, LessonCreateResponse } from './models/LessonBase';
 import { LessonGetAllResponse } from './models/LessonGetAllResponse';
 import { LessonQuizQuestionBase, LessonQuizQuestionsResponse } from './models/LessonQuizQuestionBase';
@@ -155,6 +155,43 @@ export class LessonQuizQuestionController {
     return {
       error: false,
       data: true
+    };
+  }
+
+  @OrgPolicy("owned", { enforcedBy: "src/modules/content-scope.leak.spec.ts" })
+  @Put("reorder/:lessonquizid")
+  @ApiResponse({
+    status: 200,
+    description: "Questions reordered: the order is 1..n in the order given",
+    schema: { $ref: getSchemaPath(ResponseBoolean) },
+  })
+  @ApiResponse({
+    status: 400,
+    description: "The list is not exactly the quiz's questions, once each",
+  })
+  @ApiResponse({
+    status: 404,
+    description: "The quiz or a question is not found",
+  })
+  @ApiResponse({
+    status: 500,
+    description: "Server error",
+  })
+  @UseInterceptors(new SchemaValidationInterceptor(reorderlessonquizquestion))
+  @RequirePermissions(Permission.EDIT_LESSONQUIZ_QUESTION)
+  @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: `lessonquizid`, type: "string", required: true })
+  async reorderquizquestions(
+    @Param("lessonquizid") lessonquizid: string,
+    @Body() body: { lessonquizquestionids: string[] },
+    @Org() org: OrgContext,
+  ): Promise<ResponseBoolean> {
+    // the quiz in the path and every id in the list are the caller's, or the 404 an absent one gets; nothing is written otherwise
+    await new LessonQuizQuestionBusiness(org).reorderLessonQuizQuestions(lessonquizid, body.lessonquizquestionids);
+    return {
+      error: false,
+      data: true,
     };
   }
 

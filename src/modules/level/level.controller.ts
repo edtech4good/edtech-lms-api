@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -48,7 +49,7 @@ import {
   deletelevel,
   showalllevel,
   showlevel,
-  updatelevel, reorderlevel
+  updatelevel, reorderlevel, patchlevel
 } from "./level.request.validator";
 import { LevelBase, LevelCreateResponse } from "./models/LevelBase";
 import {
@@ -56,6 +57,8 @@ import {
   LevelGetResponse,
 } from "./models/LevelGetAllResponse";
 import { LevelRequest } from "./models/LevelRequest";
+import { LevelPatch } from "./models/LevelPatch";
+import { PatchMergeInterceptor } from "../../interceptors/patch-merge.interceptor";
 import { LevelResponse } from "./models/LevelResponse";
 import { OrgPolicy } from "src/decorators/orgPolicy.decorator";
 import { assertSameOwner, ownerOfGrade, ownerOfLevel } from "src/business/content-owner";
@@ -348,6 +351,61 @@ export class LevelController {
     @Body() body: LevelRequest,
     @Request() payload: IRequest,
     @Org() org: OrgContext
+  ): Promise<LevelCreateResponse> {
+    // the points the body sends are stored; an absent field keeps the stored value
+    return this.saveLevel(levelid, body, payload, org);
+  }
+
+  /**
+   * A partial edit: the fields the request names are laid over the stored row (PatchMergeInterceptor) and the rules and the
+   * update that follow are the `PUT`'s. The grade and the order are the stored ones: a move is a `PUT`, the order a reorder.
+   * The quiz points and the pass mark are the ones the merged body holds (the stored ones when the request
+   * does not name them), so an edit of the name leaves them as they are.
+   */
+  @OrgPolicy("owned", { enforcedBy: "src/modules/content-scope.leak.spec.ts" })
+  @Patch(":levelid")
+  @ApiBody({ type: LevelPatch })
+  @ApiResponse({
+    status: 200,
+    description: "Level update successfully",
+    schema: { $ref: getSchemaPath(LevelCreateResponse) },
+  })
+  @ApiResponse({
+    status: 400,
+    description: "The body is empty, names a field that cannot be patched, or breaks a rule of the field",
+  })
+  @ApiResponse({
+    status: 404,
+    description: "The level is not found",
+  })
+  @ApiResponse({
+    status: 500,
+    description: "Server error",
+  })
+  @UseInterceptors(
+    new SchemaValidationInterceptor(patchlevel),
+    new PatchMergeInterceptor("level", "levelid", ["levelname", "leveldescription", "levelorder", "gradeid", "quiz_points", "passing_points"]),
+    new BusinessValidationInterceptor([DeleteLevel, EditLevel])
+  )
+  @RequirePermissions(Permission.UPDATE_LEVEL)
+  @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: `levelid`, type: "string", required: true })
+  async patch(
+    @Param("levelid") levelid: string,
+    @Body() body: LevelPatch,
+    @Request() payload: IRequest,
+    @Org() org: OrgContext
+  ): Promise<LevelCreateResponse> {
+    const merged = body as LevelRequest;
+    return this.saveLevel(levelid, merged, payload, org);
+  }
+
+  private async saveLevel(
+    levelid: string,
+    body: LevelRequest,
+    payload: IRequest,
+    org: OrgContext
   ): Promise<LevelCreateResponse> {
     // The level in the path and the grade in the body are both the caller's, or not found (before anything is
     // compared). Moving a level moves everything beneath it: it may only go to a grade with the same owner.

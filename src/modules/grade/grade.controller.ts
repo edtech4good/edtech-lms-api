@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query, UseGuards, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiExtraModels, ApiParam, ApiQuery, ApiResponse, ApiTags, getSchemaPath } from '@nestjs/swagger';
 import { RequirePermissions } from 'src/decorators/requirePermissions.decorator';
 import { User } from 'src/decorators/user.decorator';
@@ -18,10 +18,12 @@ import { Org, OrgContext, OrgOrServer, OrgOrSchoolUser } from "src/decorators/or
 import { assertInScope, findOwnedCurriculum } from "src/business/content-scope";
 import { BusinessValidationInterceptor } from '../../interceptors/businessvalidation.interceptor';
 import { CreateGrade, DeleteGrade, EditGrade } from './grade.business.validator';
-import { creategrade, deletegrade, showallgrade, showgrade, showgradebycurriculum, updategrade, reordergrade } from "./grade.request.validator";
+import { creategrade, deletegrade, showallgrade, showgrade, showgradebycurriculum, updategrade, reordergrade, patchgrade } from "./grade.request.validator";
 import { GradeBase, GradeCreateResponse } from './models/GradeBase';
 import { GradeGetAllByCurriculumResponse, GradeGetAllResponse, GradeGetResponse } from './models/GradeGetAllResponse';
 import { GradeRequest } from './models/GradeRequest';
+import { GradePatch } from './models/GradePatch';
+import { PatchMergeInterceptor } from '../../interceptors/patch-merge.interceptor';
 import { GradeResponse } from './models/GradeResponse';
 import { OrgPolicy } from "src/decorators/orgPolicy.decorator";
 import { assertSameOwner, ownerOfCurriculum, ownerOfGrade } from "src/business/content-owner";
@@ -349,6 +351,48 @@ export class GradeController {
       error: false,
       data: data ? data : undefined
     };
+  }
+
+  /**
+   * A partial edit: the fields the request names are laid over the stored row (PatchMergeInterceptor) and the rules and the
+   * update that follow are the `PUT`'s. The curriculum and the order are the stored ones: a move is a `PUT`, the order a reorder.
+   */
+  @OrgPolicy("owned", { enforcedBy: "src/modules/content-scope.leak.spec.ts" })
+  @Patch(':gradeid')
+  @ApiBody({ type: GradePatch })
+  @ApiResponse({
+    status: 200,
+    description: 'Grade update successfully',
+    schema: { $ref: getSchemaPath(GradeCreateResponse) },
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'The body is empty, names a field that cannot be patched, or breaks a rule of the field',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'The grade is not found',
+  })
+  @ApiResponse({
+    status: 500,
+    description: 'Server error',
+  })
+  @UseInterceptors(
+    new SchemaValidationInterceptor(patchgrade),
+    new PatchMergeInterceptor('grade', 'gradeid', ['gradename', 'gradedescription', 'gradeorder', 'curriculumid', 'passing_points']),
+    new BusinessValidationInterceptor([DeleteGrade, EditGrade])
+  )
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.UPDATE_GRADE)
+  @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
+  @ApiParam({ name: `gradeid`, type: 'string', required: true })
+  async patch(
+    @Param('gradeid') gradeid: string,
+    @Body() body: GradePatch,
+    @User() user: LmsUserToken,
+    @Org() org: OrgContext
+  ): Promise<GradeCreateResponse> {
+    return this.update(gradeid, body as GradeRequest, user, org);
   }
 
   @OrgPolicy("owned", { enforcedBy: "src/modules/content-scope.leak.spec.ts" })

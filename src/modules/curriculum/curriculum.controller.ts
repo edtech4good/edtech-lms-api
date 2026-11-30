@@ -7,6 +7,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -53,6 +54,7 @@ import {
 import {
   createcurriculum,
   deletecurriculum,
+  patchcurriculum,
   showallcurriculum,
   showcurriculum,
   showcurriculumbycountry,
@@ -64,6 +66,8 @@ import {
   CurriculumCreateResponse,
 } from "./models/CurriculumBase";
 import { CurriculumGetAllResponse } from "./models/CurriculumGetAllResponse";
+import { CurriculumPatch } from "./models/CurriculumPatch";
+import { PatchMergeInterceptor } from "../../interceptors/patch-merge.interceptor";
 import { CurriculumRequest } from "./models/CurriculumRequest";
 import { CurriculumResponse } from "./models/CurriculumResponse";
 import { recognitionForNewCurriculum, recognitionFrom } from "src/business/curriculum-recognition";
@@ -593,13 +597,55 @@ export class CurriculumController {
       // only the fields the request names; an absent one leaves the stored value as it is
       ...recognitionFrom(body),
     }, user);
-    if (data) {
+    if (data && body.countryid !== undefined) {
       await new CurriculumBusiness().updatecurriculumcountry(body.countryid, data.curriculumid);
     }
     return {
       error: false,
       data: data ? data : undefined,
     };
+  }
+
+  /**
+   * A partial edit: the fields the request names are laid over the stored row (PatchMergeInterceptor) and the rules and the
+   * update that follow are the `PUT`'s. The countries are replaced only when the request names them.
+   */
+  @OrgPolicy("owned", { enforcedBy: "src/modules/content-scope.leak.spec.ts" })
+  @Patch(":curriculumid")
+  @ApiBody({ type: CurriculumPatch })
+  @ApiResponse({
+    status: 200,
+    description: "Curriculum update successfully",
+    schema: { $ref: getSchemaPath(CurriculumCreateResponse) },
+  })
+  @ApiResponse({
+    status: 400,
+    description: "The body is empty, names a field that cannot be patched, or breaks a rule of the field",
+  })
+  @ApiResponse({
+    status: 404,
+    description: "The curriculum is not found",
+  })
+  @ApiResponse({
+    status: 500,
+    description: "Server error",
+  })
+  @UseInterceptors(
+    new SchemaValidationInterceptor(patchcurriculum),
+    new PatchMergeInterceptor("curriculum", "curriculumid", ["curriculumname", "curriculumdescription", "subjectid"]),
+    new BusinessValidationInterceptor([DeleteCurriculum, EditCurriculum])
+  )
+  @RequirePermissions(Permission.UPDATE_CURRICULUM)
+  @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: `curriculumid`, type: "string", required: true })
+  async patch(
+    @Param("curriculumid") curriculumid: string,
+    @Body() body: CurriculumPatch,
+    @User() user: LmsUserToken,
+    @Org() org: OrgContext
+  ): Promise<CurriculumCreateResponse> {
+    return this.update(curriculumid, body as CurriculumRequest, user, org);
   }
 
   @OrgPolicy("owned", { enforcedBy: "src/modules/content-scope.leak.spec.ts" })

@@ -1,3 +1,4 @@
+import { patchOf } from "src/validators/patch-body";
 import joi, { SchemaMap } from 'joi';
 import { IPaging } from 'src/models/IPaging';
 import { emptyString } from 'src/validators/custom.validator';
@@ -62,3 +63,6 @@ const showallgrade: RequestValidator = ({
 export { creategrade, updategrade, deletegrade, showgrade, showallgrade, showgradebycurriculum };
 const reordergrade: RequestValidator = reorderList("curriculumid", "Curriculum ID", "gradeids", "Grade IDs");
 export { reordergrade };
+
+/** A partial edit: the same rules as the `PUT`, for the name, the description and the pass mark (not the curriculum, not the order). */
+export const patchgrade: RequestValidator = patchOf(updategrade, ["gradename", "gradedescription", "passing_points"]);

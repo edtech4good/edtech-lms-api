@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -48,7 +49,7 @@ import {
   deletelesson,
   showalllesson,
   showlesson,
-  updatelesson, reorderlesson
+  updatelesson, reorderlesson, patchlesson
 } from "./lesson.request.validator";
 import { LessonBase, LessonCreateResponse } from "./models/LessonBase";
 import {
@@ -56,6 +57,8 @@ import {
   LessonGetResponse,
 } from "./models/LessonGetAllResponse";
 import { LessonRequest } from "./models/LessonRequest";
+import { LessonPatch } from "./models/LessonPatch";
+import { PatchMergeInterceptor } from "../../interceptors/patch-merge.interceptor";
 import { LessonResponse } from "./models/LessonResponse";
 import { OrgPolicy } from "src/decorators/orgPolicy.decorator";
 import { assertSameOwner, ownerOfLesson, ownerOfLevel } from "src/business/content-owner";
@@ -355,6 +358,62 @@ export class LessonController {
     @Body() body: LessonRequest,
     @Request() payload: IRequest,
     @Org() org: OrgContext
+  ): Promise<LessonCreateResponse> {
+    // the points the body sends are stored; an absent field keeps the stored value
+    return this.saveLesson(lessonid, body, payload, org);
+  }
+
+  /**
+   * A partial edit: the fields the request names are laid over the stored row (PatchMergeInterceptor) and the rules and the
+   * update that follow are the `PUT`'s. The level and the order are the stored ones: a move is a `PUT`, the order a reorder.
+   * The total points and the pass mark are the ones the merged body holds (the stored ones when the request
+   * does not name them), so an edit of the name leaves them as they are; the lesson's components and its level's and grade's
+   * points are recomputed as the `PUT` recomputes them.
+   */
+  @OrgPolicy("owned", { enforcedBy: "src/modules/content-scope.leak.spec.ts" })
+  @Patch(":lessonid")
+  @ApiBody({ type: LessonPatch })
+  @ApiResponse({
+    status: 200,
+    description: "Lesson update successfully",
+    schema: { $ref: getSchemaPath(LessonCreateResponse) },
+  })
+  @ApiResponse({
+    status: 400,
+    description: "The body is empty, names a field that cannot be patched, or breaks a rule of the field",
+  })
+  @ApiResponse({
+    status: 404,
+    description: "The lesson is not found",
+  })
+  @ApiResponse({
+    status: 500,
+    description: "Server error",
+  })
+  @UseInterceptors(
+    new SchemaValidationInterceptor(patchlesson),
+    new PatchMergeInterceptor("lesson", "lessonid", ["lessonname", "lessondescription", "lessonorder", "levelid", "total_points", "passing_points"]),
+    new BusinessValidationInterceptor([DeleteLesson, EditLesson])
+  )
+  @RequirePermissions(Permission.UPDATE_LESSON)
+  @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: `lessonid`, type: "string", required: true })
+  async patch(
+    @Param("lessonid") lessonid: string,
+    @Body() body: LessonPatch,
+    @Request() payload: IRequest,
+    @Org() org: OrgContext
+  ): Promise<LessonCreateResponse> {
+    const merged = body as LessonRequest;
+    return this.saveLesson(lessonid, merged, payload, org);
+  }
+
+  private async saveLesson(
+    lessonid: string,
+    body: LessonRequest,
+    payload: IRequest,
+    org: OrgContext
   ): Promise<LessonCreateResponse> {
     // The lesson in the path and the level in the body are both the caller's, or not found (before anything is
     // compared). Moving a lesson moves everything beneath it: it may only go to a level with the same owner.

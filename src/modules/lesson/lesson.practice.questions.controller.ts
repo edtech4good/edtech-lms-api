@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, UseGuards, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiExtraModels, ApiParam, ApiResponse, ApiTags, getSchemaPath } from '@nestjs/swagger';
 import { LessonPracticeQuestionBusiness } from 'src/business/lessonpracticequestion.business';
 import { RequirePermissions } from 'src/decorators/requirePermissions.decorator';
@@ -12,7 +12,7 @@ import { ResponseBoolean } from 'src/models/ResponseBoolean';
 import { BusinessValidationInterceptor } from '../../interceptors/businessvalidation.interceptor';
 import { DeleteQuestion } from '../question/question.business.validator';
 import { DeleteLessonPractice, DeleteLessonPracticeQuestion, LessonPracticeQuestionExists } from './lesson.business.validator';
-import { createlessonpracticequestion, getlessonpracticeid, updateorderlessonpracticequestion, updatestatuslessonpracticequestion } from './lesson.practice.request.validator';
+import { createlessonpracticequestion, getlessonpracticeid, updateorderlessonpracticequestion, updatestatuslessonpracticequestion, reorderlessonpracticequestion } from './lesson.practice.request.validator';
 import { LessonBase, LessonCreateResponse } from './models/LessonBase';
 import { LessonGetAllResponse } from './models/LessonGetAllResponse';
 import { LessonPracticeQuestionBase, LessonPracticeQuestionsResponse } from './models/LessonPracticeQuestionBase';
@@ -155,6 +155,43 @@ export class LessonPracticeQuestionController {
     return {
       error: false,
       data: true
+    };
+  }
+
+  @OrgPolicy("owned", { enforcedBy: "src/modules/content-scope.leak.spec.ts" })
+  @Put("reorder/:lessonpracticeid")
+  @ApiResponse({
+    status: 200,
+    description: "Questions reordered: the order is 1..n in the order given",
+    schema: { $ref: getSchemaPath(ResponseBoolean) },
+  })
+  @ApiResponse({
+    status: 400,
+    description: "The list is not exactly the practice's questions, once each",
+  })
+  @ApiResponse({
+    status: 404,
+    description: "The practice or a question is not found",
+  })
+  @ApiResponse({
+    status: 500,
+    description: "Server error",
+  })
+  @UseInterceptors(new SchemaValidationInterceptor(reorderlessonpracticequestion))
+  @RequirePermissions(Permission.EDIT_LESSONPRACTICE_QUESTION)
+  @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: `lessonpracticeid`, type: "string", required: true })
+  async reorderpracticequestions(
+    @Param("lessonpracticeid") lessonpracticeid: string,
+    @Body() body: { lessonpracticequestionids: string[] },
+    @Org() org: OrgContext,
+  ): Promise<ResponseBoolean> {
+    // the practice in the path and every id in the list are the caller's, or the 404 an absent one gets; nothing is written otherwise
+    await new LessonPracticeQuestionBusiness(org).reorderLessonPracticeQuestions(lessonpracticeid, body.lessonpracticequestionids);
+    return {
+      error: false,
+      data: true,
     };
   }
 

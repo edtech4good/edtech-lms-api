@@ -130,12 +130,14 @@ const CASES: Case[] = [
   { name: "practice question order", owner: ["lessonpractices", "lessonpracticeid", PR1], run: () => new LessonPracticeQuestionBusiness().updateorderLessonPracticeQuestion(PQ1, 5) },
   { name: "practice question off", owner: ["lessonpractices", "lessonpracticeid", PR1], run: () => new LessonPracticeQuestionBusiness().deactivateLessonPracticeQuestion(PQ2) },
   { name: "practice question delete", owner: ["lessonpractices", "lessonpracticeid", PR1], run: () => new LessonPracticeQuestionBusiness().deleteLessonPracticeQuestion(PQ1) },
+  { name: "practice questions reorder in one call", owner: ["lessonpractices", "lessonpracticeid", PR1], run: () => new LessonPracticeQuestionBusiness(org).reorderLessonPracticeQuestions(PR1, [PQ2, PQ1]) },
   // a quiz's question links
   { name: "quiz question create", owner: ["lessonquizzes", "lessonquizid", QZ1], run: () => new LessonQuizQuestionBusiness().createLessonQuizQuestion({ lessonquizid: QZ1, questionid: Q3, lessonquizquestionorder: 3 } as never) },
   { name: "quiz question on", owner: ["lessonquizzes", "lessonquizid", QZ1], run: () => new LessonQuizQuestionBusiness().activateLessonQuizQuestion(QQ1) },
   { name: "quiz question order", owner: ["lessonquizzes", "lessonquizid", QZ1], run: () => new LessonQuizQuestionBusiness().updateorderLessonQuizQuestion(QQ1, 5) },
   { name: "quiz question off", owner: ["lessonquizzes", "lessonquizid", QZ1], run: () => new LessonQuizQuestionBusiness().deactivateLessonQuizQuestion(QQ2) },
   { name: "quiz question delete", owner: ["lessonquizzes", "lessonquizid", QZ1], run: () => new LessonQuizQuestionBusiness().deleteLessonQuizQuestion(QQ1) },
+  { name: "quiz questions reorder in one call", owner: ["lessonquizzes", "lessonquizid", QZ1], run: () => new LessonQuizQuestionBusiness(org).reorderLessonQuizQuestions(QZ1, [QQ2, QQ1]) },
   // a level's own quiz (the level is stamped)
   { name: "level quiz question create", owner: ["levels", "levelid", V1], run: () => new LevelQuizQuestionBusiness().createLevelQuizQuestion({ levelid: V1, questionid: Q3, levelquizquestionorder: 3 } as never) },
   { name: "level quiz question on", owner: ["levels", "levelid", V1], run: () => new LevelQuizQuestionBusiness().activateLevelQuizQuestion(LQ1) },
@@ -143,6 +145,9 @@ const CASES: Case[] = [
   { name: "level quiz question off", owner: ["levels", "levelid", V1], run: () => new LevelQuizQuestionBusiness().deactivateLevelQuizQuestion(LQ2) },
   { name: "level quiz question delete", owner: ["levels", "levelid", V1], run: () => new LevelQuizQuestionBusiness().deleteLevelQuizQuestion(LQ1) },
   { name: "level quiz question set lesson", owner: ["levels", "levelid", V1], run: () => new LevelQuizQuestionBusiness().setlesson(LQ1, L1) },
+  { name: "level quiz questions reorder in one call", owner: ["levels", "levelid", V1], run: () => new LevelQuizQuestionBusiness(org).reorderLevelQuizQuestions(V1, [LQ2, LQ1]) },
+  // a lesson's plans in one call: each plan is stamped (below) and so is the lesson
+  { name: "plans reorder in one call", owner: ["lessons", "lessonid", L1], run: () => new LessonPlanBusiness(org).reorderLessonPlans(L1, [PL2, PL1]) },
 ];
 
 const atAfter = async (run: () => Promise<unknown>) => {
@@ -190,6 +195,7 @@ describe("the one-call reorders stamp every row they renumber", () => {
   it("learning items", () => reordered("lessonlearnings", "lessonlearningid", "lessonlearningorder", [LN2, LN1], () => new LessonLearningBusiness(org).reorderLessonLearnings(L1, [LN2, LN1])));
   it("practices", () => reordered("lessonpractices", "lessonpracticeid", "lessonpracticeorder", [PR2, PR1], () => new LessonPracticeBusiness(org).reorderLessonPractices(L1, [PR2, PR1])));
   it("quizzes", () => reordered("lessonquizzes", "lessonquizid", "lessonquizorder", [QZ2, QZ1], () => new LessonQuizBusiness(org).reorderLessonQuizzes(L1, [QZ2, QZ1])));
+  it("plans", () => reordered("lessonplans", "lessonplanid", "lessonplanorder", [PL2, PL1], () => new LessonPlanBusiness(org).reorderLessonPlans(L1, [PL2, PL1])));
 });
 
 describe("a baseline moved to another curriculum stamps the curriculum it left", () => {
