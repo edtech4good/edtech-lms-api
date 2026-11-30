@@ -9,6 +9,7 @@ import { curriculumbaseline } from "src/models/data-models/curriculumbaseline";
 import { Permission } from "src/models/enums/permissions.enum";
 import { deleteTranslations } from "./content-translations";
 import { BaselineQuestionBusiness } from "./baslinequestion.business";
+import { CurriculumBaseLineBusiness } from "./curriculumbaseline.business";
 import { LessonBusiness } from "./lesson.business";
 import { lessonpracticequestions } from "src/models/data-models/lessonpracticequestions";
 import { lessonquizquestions } from "src/models/data-models/lessonquizquestions";
@@ -480,6 +481,33 @@ describe("a curriculum's baselines are part of its state", () => {
     } finally {
       jest.useRealTimers();
     }
+    expect(await statesOf()).toEqual(onlyCurriculumChanged);
+  });
+
+  it("a baseline switched on or off, or on by curriculum, or moved to another curriculum, reads changed on the curriculum it belongs to or left", async () => {
+    const at = async (run: () => Promise<unknown>) => {
+      jest.useFakeTimers({ now: AFTER, doNotFake: ["nextTick", "setImmediate", "setTimeout", "setInterval", "clearTimeout", "clearInterval", "queueMicrotask"] });
+      try {
+        await run();
+      } finally {
+        jest.useRealTimers();
+      }
+    };
+    await at(() => new CurriculumBaseLineBusiness().activate(BL1));
+    expect(await statesOf()).toEqual(onlyCurriculumChanged);
+    db.install();
+    seed();
+    await at(() => new CurriculumBaseLineBusiness().deactivate(BL1));
+    expect(await statesOf()).toEqual(onlyCurriculumChanged);
+    db.install();
+    seed();
+    await at(() => new CurriculumBaseLineBusiness().activateByCurriculumid(BL1, C1));
+    expect(await statesOf()).toEqual(onlyCurriculumChanged);
+    // moved away: the curriculum it left reads changed (the baseline row itself is no longer one of its rows)
+    db.install();
+    seed();
+    db.add("curriculums", { curriculumid: id(2), curriculumname: "Other", organisationid: X, curriculumstatus: true, isdeleted: false, ...stamp() });
+    await at(() => new CurriculumBaseLineBusiness().updateCurriculumBaseLine({ curriculumbaselineid: BL1, curriculumid: id(2), baselineid: id(81), baselinename: "ការវាស់វែង" } as never, { lmsuserid: id(99) } as never));
     expect(await statesOf()).toEqual(onlyCurriculumChanged);
   });
 });

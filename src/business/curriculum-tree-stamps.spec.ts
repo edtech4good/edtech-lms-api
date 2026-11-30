@@ -2,6 +2,7 @@ import { OrgContext } from "src/decorators/org.decorator";
 import { dbinstance } from "src/services/dbservice";
 import { ContentFake } from "src/test-support/content-fake";
 import { CurriculumBusiness } from "./curriculum.business";
+import { CurriculumBaseLineBusiness } from "./curriculumbaseline.business";
 import { GradeBusiness } from "./grade.business";
 import { LessonBusiness } from "./lesson.business";
 import { LessonLearningBusiness } from "./lessonlearning.business";
@@ -28,6 +29,8 @@ const [C1, G1, G2, V1, V2, L1, L2] = [id(1), id(11), id(12), id(21), id(22), id(
 const [LN1, LN2, PL1, PL2, PR1, PR2, QZ1, QZ2] = [id(41), id(42), id(43), id(44), id(45), id(46), id(47), id(48)];
 const [Q1, Q2, Q3] = [id(51), id(52), id(53)];
 const [PQ1, PQ2, QQ1, QQ2, LQ1, LQ2] = [id(61), id(62), id(63), id(64), id(65), id(66)];
+const [C2, BL1, BL2] = [id(2), id(81), id(82)];
+const user = { lmsuserid: id(99) } as never;
 
 const BEFORE = new Date("2026-10-01T08:00:00.000Z");
 const AFTER = new Date("2026-11-02T08:00:00.000Z");
@@ -36,6 +39,9 @@ const stamp = () => ({ created_at: BEFORE, updated_at: BEFORE });
 const seed = () => {
   db.add("organisations", { organisationid: X, brandingconfig: null });
   db.add("curriculums", { curriculumid: C1, curriculumname: "ភាសាខ្មែរ", organisationid: X, curriculumstatus: true, isdeleted: false, ...stamp() });
+  db.add("curriculums", { curriculumid: C2, curriculumname: "Second", organisationid: X, curriculumstatus: true, isdeleted: false, ...stamp() });
+  db.add("curriculumbaseline", { curriculumbaselineid: BL1, curriculumid: C1, baselineid: id(83), baselinename: "ការវាស់វែង", baselinestatus: false, isdeleted: false, ...stamp() });
+  db.add("curriculumbaseline", { curriculumbaselineid: BL2, curriculumid: C1, baselineid: id(84), baselinename: "Second baseline", baselinestatus: true, isdeleted: false, ...stamp() });
   db.add("grades", { gradeid: G1, curriculumid: C1, gradename: "ថ្នាក់ ក", gradeorder: 1, gradestatus: false, isdeleted: false, ...stamp() });
   db.add("grades", { gradeid: G2, curriculumid: C1, gradename: "ថ្នាក់ ខ", gradeorder: 2, gradestatus: true, isdeleted: false, ...stamp() });
   db.add("levels", { levelid: V1, gradeid: G1, levelname: "មេរៀន ១", levelorder: 1, levelstatus: true, isdeleted: false, points: 0, quiz_points: 0, ...stamp() });
@@ -92,6 +98,11 @@ const CASES: Case[] = [
   { name: "grade off", owner: ["grades", "gradeid", G2], run: () => new GradeBusiness().deavtivateGrade(G2), changes: { gradestatus: false } },
   { name: "lesson on", owner: ["lessons", "lessonid", L1], run: () => new LessonBusiness().activateLesson(L1), changes: { lessonstatus: true } },
   { name: "lesson off", owner: ["lessons", "lessonid", L2], run: () => new LessonBusiness().deavtivateLesson(L2), changes: { lessonstatus: false } },
+  // a baseline's own on and off (its status is in the publication)
+  { name: "baseline on", owner: ["curriculumbaseline", "curriculumbaselineid", BL1], run: () => new CurriculumBaseLineBusiness().activate(BL1), changes: { baselinestatus: true } },
+  { name: "baseline off", owner: ["curriculumbaseline", "curriculumbaselineid", BL2], run: () => new CurriculumBaseLineBusiness().deactivate(BL2), changes: { baselinestatus: false } },
+  { name: "baseline on, the other of the curriculum off", owner: ["curriculumbaseline", "curriculumbaselineid", BL1], run: () => new CurriculumBaseLineBusiness().activateByCurriculumid(BL1, C1), changes: { baselinestatus: true } },
+  { name: "baseline on, the one it replaces is stamped", owner: ["curriculumbaseline", "curriculumbaselineid", BL2], run: () => new CurriculumBaseLineBusiness().activateByCurriculumid(BL1, C1), changes: { baselinestatus: false } },
   // what a lesson holds: its learning items
   { name: "learning item on", owner: ["lessons", "lessonid", L1], run: () => new LessonLearningBusiness().activateLessonLearning(LN1) },
   { name: "learning item order", owner: ["lessons", "lessonid", L1], run: () => new LessonLearningBusiness().updateorderLessonLearning(LN1, 5) },
@@ -179,4 +190,19 @@ describe("the one-call reorders stamp every row they renumber", () => {
   it("learning items", () => reordered("lessonlearnings", "lessonlearningid", "lessonlearningorder", [LN2, LN1], () => new LessonLearningBusiness(org).reorderLessonLearnings(L1, [LN2, LN1])));
   it("practices", () => reordered("lessonpractices", "lessonpracticeid", "lessonpracticeorder", [PR2, PR1], () => new LessonPracticeBusiness(org).reorderLessonPractices(L1, [PR2, PR1])));
   it("quizzes", () => reordered("lessonquizzes", "lessonquizid", "lessonquizorder", [QZ2, QZ1], () => new LessonQuizBusiness(org).reorderLessonQuizzes(L1, [QZ2, QZ1])));
+});
+
+describe("a baseline moved to another curriculum stamps the curriculum it left", () => {
+  it("the source curriculum's edit time moves, and the destination is not stamped by the move", async () => {
+    await atAfter(() => new CurriculumBaseLineBusiness(org).updateCurriculumBaseLine({ curriculumbaselineid: BL1, curriculumid: C2, baselineid: id(83), baselinename: "ការវាស់វែង" } as never, user));
+    expect(new Date(find("curriculums", "curriculumid", C1).updated_at as string).getTime()).toBe(AFTER.getTime());
+    expect(find("curriculumbaseline", "curriculumbaselineid", BL1).curriculumid).toBe(C2);
+    expect(new Date(find("curriculumbaseline", "curriculumbaselineid", BL1).updated_at as string).getTime()).toBe(AFTER.getTime());
+    expect(new Date(find("curriculums", "curriculumid", C2).updated_at as string).getTime()).toBe(BEFORE.getTime());
+  });
+
+  it("an edit that keeps the curriculum does not stamp it", async () => {
+    await atAfter(() => new CurriculumBaseLineBusiness(org).updateCurriculumBaseLine({ curriculumbaselineid: BL1, curriculumid: C1, baselineid: id(83), baselinename: "Renamed" } as never, user));
+    expect(new Date(find("curriculums", "curriculumid", C1).updated_at as string).getTime()).toBe(BEFORE.getTime());
+  });
 });
