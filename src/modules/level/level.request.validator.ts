@@ -11,8 +11,9 @@ export const createlevel: RequestValidator = ({
     leveldescription: joi.string().max(500).min(3).custom(emptyString("Level description")).label("Level description").allow(null, ''),
     levelorder: joi.number().integer().required().min(0).label("Level order"),
     gradeid: joi.string().required().uuid().label("Grade ID"),
-    quiz_points: joi.number().required().label('Lesson Level-Quiz Points'),
-    passing_points: joi.number().required().label('Lesson Level Passing Points'),
+    // optional: a create without it uses 100, an update without it keeps the stored value
+    quiz_points: joi.number().strict().integer().min(0).max(100000).label('Lesson Level-Quiz Points'),
+    passing_points: joi.number().strict().integer().min(0).max(100000).label('Lesson Level Passing Points'),
   }),
 });
 
@@ -22,8 +23,9 @@ export const updatelevel: RequestValidator = ({
     leveldescription: joi.string().max(500).min(3).custom(emptyString("Level description")).label("Level description").allow(null, ''),
     levelorder: joi.number().integer().required().min(0).label("Level order"),
     gradeid: joi.string().required().uuid().label("Grade ID"),
-    quiz_points: joi.number().required().label('Lesson Level-Quiz Points'),
-    passing_points: joi.number().required().label('Lesson Level Passing Points'),
+    // optional: a create without it uses 100, an update without it keeps the stored value
+    quiz_points: joi.number().strict().integer().min(0).max(100000).label('Lesson Level-Quiz Points'),
+    passing_points: joi.number().strict().integer().min(0).max(100000).label('Lesson Level Passing Points'),
   }),
   params: joi.object().keys({
     levelid: joi.string().required().uuid().label('Level ID'),

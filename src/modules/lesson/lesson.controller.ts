@@ -143,8 +143,9 @@ export class LessonController {
       lessonpasspercentage: 80,
       practicecount: 0,
       quizcount: 0,
-      total_points: 100,
-      passing_points: 0,
+      // absent: the business class uses its defaults (100 and 0)
+      total_points: body.total_points,
+      passing_points: body.passing_points,
     };
 
     const data = await new LessonBusiness().createLesson(temp, payload?.user);
@@ -367,8 +368,9 @@ export class LessonController {
         lessondescription: body.lessondescription,
         levelid: body.levelid,
         lessonorder: body.lessonorder,
-        total_points: 100,
-        passing_points: 0,
+        // absent: the stored value stands
+        total_points: body.total_points,
+        passing_points: body.passing_points,
       },
       payload?.user
     );
