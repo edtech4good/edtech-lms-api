@@ -62,7 +62,22 @@ async function rowsIn(conn, table, column, ids, columns) {
 
 const unique = (list) => [...new Set(list)];
 
-/** The module's latest edit time as a Date, or null when nothing in it holds a time. Read-only. */
+/** Thrown when the database has no `contenttranslations` table (the migration has not run). `code` is "NO_TRANSLATIONS_TABLE". */
+class TranslationsTableMissing extends Error {
+  constructor() {
+    super("this database has no contenttranslations table; run the migrations first");
+    this.code = "NO_TRANSLATIONS_TABLE";
+  }
+}
+
+/** True for MySQL's "no such table" error that names `contenttranslations` (and no other table). */
+const isTranslationsTableMissing = (err) =>
+  Boolean(err) && err.code === "ER_NO_SUCH_TABLE" && /Table '(?:[^']*\.)?contenttranslations' doesn't exist/.test(String(err.message));
+
+/**
+ * The module's latest edit time as a Date, or null when nothing in it holds a time. Read-only.
+ * Throws TranslationsTableMissing when the translations statement finds no `contenttranslations` table; every other error is thrown as it is.
+ */
 async function latestEditTime(conn, levelid) {
   let latest = 0;
   const take = (rows) => {
@@ -114,10 +129,16 @@ async function latestEditTime(conn, levelid) {
   for (const [tablename, ids] of translated) {
     for (let i = 0; i < ids.length; i += CHUNK) {
       const part = ids.slice(i, i + CHUNK);
-      const [rows] = await conn.execute(
-        `SELECT ${utcMs("lastupdated")} FROM \`contenttranslations\` WHERE \`tablename\` = ? AND \`rowid\` IN (${part.map(() => "?").join(", ")})`,
-        [tablename, ...part],
-      );
+      let rows;
+      try {
+        [rows] = await conn.execute(
+          `SELECT ${utcMs("lastupdated")} FROM \`contenttranslations\` WHERE \`tablename\` = ? AND \`rowid\` IN (${part.map(() => "?").join(", ")})`,
+          [tablename, ...part],
+        );
+      } catch (err) {
+        if (isTranslationsTableMissing(err)) throw new TranslationsTableMissing();
+        throw err;
+      }
       take(rows);
     }
   }
@@ -309,6 +330,7 @@ module.exports = {
   markerHook,
   assertMarkerTable,
   MarkerTableMissing,
+  TranslationsTableMissing,
   markModules,
   MarkRefused,
   MODULE_SCAN_LIMIT,

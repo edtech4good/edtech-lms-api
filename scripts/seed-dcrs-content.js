@@ -310,6 +310,10 @@ async function main() {
           console.error("Refusing to run: this database has no contentimports table; run the migrations first. Nothing was imported.");
           process.exit(1);
         }
+        if (err && err.code === "NO_TRANSLATIONS_TABLE") {
+          console.error("Refusing to run: this database has no contenttranslations table; run the migrations first. Nothing was imported.");
+          process.exit(1);
+        }
         throw err;
       }
       if (refusal !== null) {

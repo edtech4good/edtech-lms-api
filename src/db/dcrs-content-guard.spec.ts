@@ -11,7 +11,7 @@ import * as path from "path";
 import { spawnSync } from "child_process";
 
 /* eslint-disable @typescript-eslint/no-var-requires */
-const { latestEditTime, guardModules, recordImport, markerHook, markModules, MarkRefused, findImportedLevels, MODULE_SCAN_LIMIT } = require("../../scripts/lib/dcrs-content-guard");
+const { latestEditTime, guardModules, recordImport, markerHook, markModules, MarkRefused, TranslationsTableMissing, findImportedLevels, MODULE_SCAN_LIMIT } = require("../../scripts/lib/dcrs-content-guard");
 const { applyPlan } = require("../../scripts/lib/dcrs-content-apply");
 /* eslint-enable @typescript-eslint/no-var-requires */
 
@@ -436,6 +436,94 @@ describe("the marker table is checked once, before anything is written", () => {
     const conn = { execute: async () => Promise.reject(Object.assign(new Error("Table 'db.levels' doesn't exist"), { code: "ER_NO_SUCH_TABLE" })) };
     const err = await guardModules(conn, [{ levelid: LEVEL }], () => undefined).catch((e: unknown) => e);
     expect(err).toMatchObject({ code: "ER_NO_SUCH_TABLE" });
+  });
+});
+
+describe("a missing translations table is a refusal that says what to do", () => {
+  const MESSAGE = "this database has no contenttranslations table; run the migrations first";
+  const withMarker = () => {
+    const store = merge(moduleRows(LEVEL, LEVEL_NAME, "level-a", sec(10)));
+    store.contentimports = [{ levelid: LEVEL, importedat: sec(100), markeredit: sec(100), created_at: sec(100), updated_at: sec(100) }];
+    return store;
+  };
+  const noTable = (table: string, db = "db") => Object.assign(new Error(`Table '${db}.${table}' doesn't exist`), { code: "ER_NO_SUCH_TABLE" });
+  /** The fake, except that the statement that reads the translations fails with `error`. */
+  const failingTranslations = (store: Store, error: Error) => {
+    const conn = fakeConn(store);
+    const real = conn.execute.bind(conn);
+    return { ...conn, log: conn.log, execute: async (sql: string, params: unknown[] = []) => (/FROM `contenttranslations`/.test(sql) ? Promise.reject(error) : real(sql, params)) };
+  };
+
+  it("latestEditTime refuses with the table named and the migrations to run, as its own error type", async () => {
+    const err = await latestEditTime(fakeConn(withMarker(), { missing: ["contenttranslations"] }), LEVEL).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TranslationsTableMissing);
+    expect(err).toMatchObject({ code: "NO_TRANSLATIONS_TABLE", message: MESSAGE });
+  });
+
+  it("the guard passes it on for an existing module with a marker, and it is not the marker table's error", async () => {
+    const err = await guardModules(fakeConn(withMarker(), { missing: ["contenttranslations"] }), [{ levelid: LEVEL }], () => undefined).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "NO_TRANSLATIONS_TABLE", message: MESSAGE });
+    expect((err as Error).message).not.toContain("contentimports");
+  });
+
+  it("still throws any other missing table as MySQL reported it, from the translations statement too", async () => {
+    for (const table of ["levels", "lessons", "documents"]) {
+      // eslint-disable-next-line no-await-in-loop
+      const err = await latestEditTime(fakeConn(withMarker(), { missing: [table] }), LEVEL).catch((e: unknown) => e);
+      expect(err).toMatchObject({ code: "ER_NO_SUCH_TABLE", message: `Table 'db.${table}' doesn't exist` });
+      expect(err).not.toBeInstanceOf(TranslationsTableMissing);
+    }
+    // the translations statement itself failing for another table, or for a database whose name contains the table's
+    for (const error of [noTable("levels"), noTable("levels", "contenttranslations"), noTable("contenttranslations_old")]) {
+      // eslint-disable-next-line no-await-in-loop
+      const err = await latestEditTime(failingTranslations(withMarker(), error), LEVEL).catch((e: unknown) => e);
+      expect(err).toBe(error);
+    }
+  });
+
+  it("still throws an unrelated error from the translations statement as it is", async () => {
+    for (const error of [Object.assign(new Error("Unknown column 'x'"), { code: "ER_BAD_FIELD_ERROR" }), new Error("connection lost"), Object.assign(new Error("Table 'db.contenttranslations' doesn't exist"), { code: "ER_BAD_TABLE_ERROR" })]) {
+      // eslint-disable-next-line no-await-in-loop
+      const err = await latestEditTime(failingTranslations(withMarker(), error), LEVEL).catch((e: unknown) => e);
+      expect(err).toBe(error);
+    }
+    const injected = await latestEditTime(fakeConn(withMarker(), { failOn: /FROM `contenttranslations`/ }), LEVEL).catch((e: unknown) => e);
+    expect(injected).toMatchObject({ message: "fake: injected failure" });
+  });
+
+  it("marks nothing and says so, without a stack trace, when the marking script meets it (a dry run and a write)", async () => {
+    const { run } = require(path.join(__dirname, "..", "..", "scripts", "dcrs-mark-imported.js")); // eslint-disable-line @typescript-eslint/no-var-requires
+    for (const argv of [[LEVEL], [LEVEL, "--yes"]]) {
+      const store = merge(moduleRows(LEVEL, LEVEL_NAME, "level-a", sec(10)));
+      const before = snapshot(store);
+      const out: string[] = [];
+      const err: string[] = [];
+      const conn = fakeConn(store, { missing: ["contenttranslations"] });
+      // eslint-disable-next-line no-await-in-loop
+      const code = await run({
+        argv,
+        env: { DB_USER: "u", DB_PASSWORD: "p", DB_HOST: "db.example.test", DB_NAME: "some_db" },
+        connect: async () => ({ ...conn, end: async () => undefined }),
+        log: (m: string) => out.push(m),
+        error: (m: string) => err.push(m),
+      });
+      expect(code).toBe(1);
+      expect(err).toEqual([`Refusing to run: ${MESSAGE}. Nothing was marked.`]);
+      expect(err.join("\n")).not.toMatch(/\n\s+at /);
+      expect(snapshot(store)).toBe(before);
+      expect(out.some((l) => /recorded|would record/.test(l))).toBe(false);
+    }
+  });
+
+  it("the importer's guard call turns it into a refusal that says nothing was imported, and exits 1", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "..", "scripts", "seed-dcrs-content.js"), "utf8");
+    const guard = source.indexOf("await guardModules(conn");
+    const firstWrite = source.indexOf("INSERT IGNORE INTO countries");
+    expect(guard).toBeGreaterThan(-1);
+    const branch = source.slice(guard, firstWrite);
+    expect(branch).toMatch(
+      /err\.code === "NO_TRANSLATIONS_TABLE"\) \{\s*console\.error\("Refusing to run: this database has no contenttranslations table; run the migrations first\. Nothing was imported\."\);\s*process\.exit\(1\);\s*\}\s*throw err;/,
+    );
   });
 });
 
