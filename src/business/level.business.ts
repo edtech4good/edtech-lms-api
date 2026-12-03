@@ -14,6 +14,7 @@ import {
 } from "../models/data-models/init-models";
 import { buildWhere } from "../services/util.service";
 import { OrgContext } from "src/decorators/org.decorator";
+import { ValidationException } from "src/models/ValidationException";
 import { andScope, findOwnedGrade, findOwnedLevel } from "./content-scope";
 import { andOrganisation, extractOrganisationFilter, ownersOfGrades } from "./row-owner";
 
@@ -144,6 +145,9 @@ export class LevelBusiness {
             gradename: x.grade.gradename,
             quiz_points: x.quiz_points,
             passing_points: x.passing_points,
+            // the numbers a switch-off or switch-on changes: the level's own points and its grade's total (switched-on levels only)
+            points: x.points,
+            gradepoints: x.grade.points,
           }
       ),
     };
@@ -235,9 +239,31 @@ export class LevelBusiness {
     }
   };
 
+  /**
+   * Switching a level off. A grade must stay worth more than 0 points: a learner's progress (points * 100 / grade points) would
+   * divide by it. So it is refused when the grade's OTHER levels that are switched on (and not deleted) are worth 0 points in total,
+   * which includes there being no other level on. It is refused as every other business rule is (a ValidationException: 400, the
+   * sentence on the `levelid` field). A level that is already off is not refused: it stays off.
+   */
   deavtivateLevel = async (levelid: string) => {
     const tempdt = await this.getLevelid(levelid);
     if (tempdt) {
+      if (tempdt.levelstatus) {
+        const others = await levels.findAll({
+          where: { gradeid: tempdt.gradeid, isdeleted: false, levelstatus: true, levelid: { [Op.ne]: tempdt.levelid } },
+          attributes: [[fn("sum", col("points")), "points"]],
+        });
+        const otherPoints = +(others[0]?.points ?? 0);
+        if (otherPoints <= 0) {
+          const grade = await grades.findOne({ where: { gradeid: tempdt.gradeid } });
+          throw new ValidationException([
+            {
+              field: "levelid",
+              message: `${grade?.gradename ?? "This grade"} would be worth 0 points with ${tempdt.levelname} switched off. Switch on another module that has lessons first.`,
+            },
+          ]);
+        }
+      }
       tempdt.levelstatus = false;
       await tempdt.save({ fields: ["levelstatus"] });
       // the grade's points count the levels that are switched on
