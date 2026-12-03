@@ -1,3 +1,4 @@
+import { reorderList } from "src/validators/reorder-list";
 import joi from 'joi';
 import { RequestValidator } from '../../models/RequestValidator';
 
@@ -44,3 +45,4 @@ export const updateorderlessonlearning: RequestValidator = {
     lessonlearningorder: joi.number().required().label('Lesson Learning order'),
   }),
 };
+export const reorderlessonplan: RequestValidator = reorderList("lessonid", "Lesson ID", "lessonplanids", "Lesson Plan IDs");

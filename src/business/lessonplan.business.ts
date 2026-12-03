@@ -11,6 +11,7 @@ import { LessonPlanBase } from "src/modules/lesson/models/LessonPlansResponse";
 import { OrgContext } from "src/decorators/org.decorator";
 import { touchRow } from "./touch-content";
 import { andScope, findOwnedPlan, findOwnedLesson } from "./content-scope";
+import { reorderChildren } from "./reorder-children";
 
 /**
  * Built with the caller's context, every read and write here is limited to the rows in scope (a row of another
@@ -271,4 +272,32 @@ export class LessonPlanBusiness {
       lesson.save({ fields: ["learning_points"] });
     }
   }
+
+  /**
+   * Sets the order of a lesson's plans to 1..n in the order given, in one call. A plan is named by its own id
+   * (`lessonplanid`). The lesson in the path is the caller's, or the 404 an absent one gets; the list must hold every
+   * plan of the lesson once each (reorder-children.ts). Each plan and the lesson are stamped.
+   */
+  reorderLessonPlans = async (lessonid: string, lessonplanids: string[]) => {
+    if (this.org) {
+      await findOwnedLesson(this.org, lessonid);
+    }
+    return reorderChildren(
+      this.org,
+      {
+        kind: "plan",
+        model: lessonplans,
+        idColumn: "lessonplanid",
+        parentColumn: "lessonid",
+        orderColumn: "lessonplanorder",
+        field: "lessonplanids",
+        noun: "plan",
+        parentNoun: "lesson",
+        softDelete: false,
+        owner: { model: lessons, idColumn: "lessonid" },
+      },
+      lessonid,
+      lessonplanids,
+    );
+  };
 }

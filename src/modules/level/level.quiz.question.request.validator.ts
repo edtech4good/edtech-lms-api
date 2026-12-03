@@ -1,3 +1,4 @@
+import { reorderList } from "src/validators/reorder-list";
 import joi from 'joi';
 import { RequestValidator } from '../../models/RequestValidator';
 
@@ -22,5 +23,4 @@ export const updateorderlevelquizquestion: RequestValidator = ({
     levelquizquestionorder: joi.number().required().label('Question order'),
   }),
 });
-
-
+export const reorderlevelquizquestion: RequestValidator = reorderList("levelid", "Level ID", "levelquizquestionids", "Level Quiz Question IDs");

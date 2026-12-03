@@ -1,3 +1,4 @@
+import { patchOf, pointsField } from "src/validators/patch-body";
 import { reorderList } from "src/validators/reorder-list";
 import joi, { SchemaMap } from "joi";
 import { IPaging } from "src/models/IPaging";
@@ -22,10 +23,10 @@ export const createlesson: RequestValidator = {
       .allow(null, ""),
     lessonorder: joi.number().integer().required().min(0).label("Lesson order"),
     // optional: a create without it uses 100, an update without it keeps the stored value (a lesson's total is at least 1)
-    total_points: joi.number().strict().integer().min(1).max(100000).label("Total Points"),
+    total_points: pointsField("Total Points").min(1),
     levelid: joi.string().required().uuid().label("level ID"),
     // optional: a create without it uses 0, an update without it keeps the stored value; never more than the total (checked once both are known)
-    passing_points: joi.number().strict().integer().min(0).max(100000).label('Lesson Lesson Passing Points'),
+    passing_points: pointsField('Lesson Lesson Passing Points'),
   }),
 };
 
@@ -47,10 +48,10 @@ export const updatelesson: RequestValidator = {
       .allow(null, ""),
     lessonorder: joi.number().integer().required().min(0).label("Lesson order"),
     // optional: a create without it uses 100, an update without it keeps the stored value (a lesson's total is at least 1)
-    total_points: joi.number().strict().integer().min(1).max(100000).label("Total Points"),
+    total_points: pointsField("Total Points").min(1),
     levelid: joi.string().required().uuid().label("level ID"),
     // optional: a create without it uses 0, an update without it keeps the stored value; never more than the total (checked once both are known)
-    passing_points: joi.number().strict().integer().min(0).max(100000).label('Lesson Lesson Passing Points'),
+    passing_points: pointsField('Lesson Lesson Passing Points'),
   }),
   params: joi.object().keys({
     lessonid: joi.string().required().uuid().label("Lesson ID"),
@@ -84,3 +85,7 @@ export const showalllesson: RequestValidator = {
   }),
 };
 export const reorderlesson: RequestValidator = reorderList("levelid", "Level ID", "lessonids", "Lesson IDs");
+
+/** A partial edit: the `PUT`'s rules for the name and the description; the total points are a whole number from 1 to 100000 and the pass mark from 0 to 100000  (the one bound, `pointsField`, is the `PUT`'s own). Not the level, not the order. */
+export const patchlesson: RequestValidator = patchOf(updatelesson, ["lessonname", "lessondescription", "total_points", "passing_points"]);
+

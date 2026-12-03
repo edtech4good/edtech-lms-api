@@ -3,6 +3,7 @@ import { OrgContext } from "src/decorators/org.decorator";
 import { ValidationException } from "src/models/ValidationException";
 import { dbinstance, rollbackQuietly } from "src/services/dbservice";
 import { ContentKind, findOwned } from "./content-scope";
+import { touchRow } from "./touch-content";
 
 /** How one tier of children is found and ordered under its parent. */
 export interface ReorderSpec {
@@ -20,6 +21,14 @@ export interface ReorderSpec {
   parentNoun: string;
   /** Children of this tier are soft-deleted (`isdeleted`); a deleted one is not part of the set. */
   softDelete: boolean;
+  /**
+   * The children have no edit time of their own (the question links of a practice, a quiz or a level): they are not
+   * stamped, and `owner` is.
+   */
+  noChildStamp?: boolean;
+  /** The row that owns the children, stamped (`updated_at`) in the same transaction, so the curriculum tree sees the change. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  owner?: { model: ModelStatic<any>; idColumn: string };
 }
 
 const refusal = (spec: ReorderSpec, missing: number, elsewhere: number, repeated: number) => {
@@ -73,9 +82,12 @@ export const reorderChildren = async (org: OrgContext | undefined, spec: Reorder
     for (const [index, id] of ids.entries()) {
       // the row's edit time moves with its order, so the curriculum tree sees the change
       await model.update(
-        { [orderColumn]: index + 1, updated_at: new Date() },
-        { where: { [idColumn]: id, [parentColumn]: parentid }, fields: [orderColumn, "updated_at"], transaction },
+        spec.noChildStamp ? { [orderColumn]: index + 1 } : { [orderColumn]: index + 1, updated_at: new Date() },
+        { where: { [idColumn]: id, [parentColumn]: parentid }, fields: spec.noChildStamp ? [orderColumn] : [orderColumn, "updated_at"], transaction },
       );
+    }
+    if (spec.owner && ids.length > 0) {
+      await touchRow(spec.owner.model, { [spec.owner.idColumn]: parentid }, transaction);
     }
     await transaction.commit();
   } catch (e) {

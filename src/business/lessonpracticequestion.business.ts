@@ -13,6 +13,7 @@ import {
 import { OrgContext } from "src/decorators/org.decorator";
 import { touchRow } from "./touch-content";
 import { andScope, findOwnedPracticeQuestion, findOwnedPractice } from "./content-scope";
+import { reorderChildren } from "./reorder-children";
 
 /**
  * Built with the caller's context, every read and write here is limited to the rows in scope (a row of another
@@ -243,5 +244,35 @@ export class LessonPracticeQuestionBusiness {
     }
     const tempdt = await lessonpracticequestions.count({ where: await andScope(this.org, "practicequestion", where) });
     return tempdt > 0;
+  };
+
+  /**
+   * Sets the order of a practice's questions to 1..n in the order given, in one call. A question is named by its link
+   * (`lessonpracticequestionid`). The practice in the path is the caller's, or the 404 an absent one gets; the list must
+   * hold every question link of the practice once each (reorder-children.ts). The links carry no edit time of their own:
+   * the practice is stamped.
+   */
+  reorderLessonPracticeQuestions = async (lessonpracticeid: string, lessonpracticequestionids: string[]) => {
+    if (this.org) {
+      await findOwnedPractice(this.org, lessonpracticeid);
+    }
+    return reorderChildren(
+      this.org,
+      {
+        kind: "practicequestion",
+        model: lessonpracticequestions,
+        idColumn: "lessonpracticequestionid",
+        parentColumn: "lessonpracticeid",
+        orderColumn: "lessonpracticequestionorder",
+        field: "lessonpracticequestionids",
+        noun: "question",
+        parentNoun: "practice",
+        softDelete: false,
+        noChildStamp: true,
+        owner: { model: lessonpractices, idColumn: "lessonpracticeid" },
+      },
+      lessonpracticeid,
+      lessonpracticequestionids,
+    );
   };
 }
