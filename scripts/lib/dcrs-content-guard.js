@@ -172,7 +172,7 @@ async function assertMarkerTable(conn) {
 /**
  * Looks at each module (`{ levelid, name }`) the run would write. Read-only. Returns `{ edited, legacy, fresh }`:
  * `edited` is `[{ levelid, name, editedAt, importedAt }]` (refuse the run), `legacy` modules that exist with no marker, `fresh` modules with no level yet.
- * Throws MarkerTableMissing when the marker table is missing.
+ * Throws MarkerTableMissing when the marker table is missing, and TranslationsTableMissing when a module's translations are read and that table is missing.
  */
 async function checkModules(conn, modules) {
   await assertMarkerTable(conn);
@@ -283,7 +283,7 @@ async function findImportedLevels(conn, { gradeid, levelIdOf, limit = MODULE_SCA
  * The marking script's work, for modules loaded before markers existed: records a marker from each module's current latest edit time.
  * `levelids` names the levels, or `null` for every level the importer could have written that exists and has no marker (`candidates`).
  * It never overwrites a marker: a named level that has one refuses the whole run, and nothing is written. With `dryRun` nothing is written
- * either. Returns `[{ levelid, name, markeredit }]` (the time it recorded, or would record). Throws MarkRefused or MarkerTableMissing.
+ * either. Returns `[{ levelid, name, markeredit }]` (the time it recorded, or would record). Throws MarkRefused, MarkerTableMissing or TranslationsTableMissing.
  */
 async function markModules(conn, { levelids, candidates = [], dryRun = false, now = new Date() }) {
   await assertMarkerTable(conn);
