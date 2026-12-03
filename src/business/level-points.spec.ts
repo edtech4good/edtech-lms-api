@@ -47,7 +47,9 @@ describe("the grade's points follow the levels that are switched on", () => {
 
   it("switching it on raises them again", async () => {
     await new LevelBusiness().deavtivateLevel(V2);
-    await new LevelBusiness().deavtivateLevel(V1);
+    // the last level of a grade that is on cannot be switched off through the API (level-switch.spec.ts), so this one is set off in the table
+    db.tables.levels.find((r) => r.levelid === V1)!.levelstatus = false;
+    await new LevelBusiness().updateGradePoints(G1);
     expect(points("grades", "gradeid", G1)).toBe(0);
     expect(await new LevelBusiness().activateLevel(V2)).toBe(true);
     expect(points("grades", "gradeid", G1)).toBe(120);
