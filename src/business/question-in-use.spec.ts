@@ -188,7 +188,7 @@ describe.each(Object.keys(routes) as Array<keyof typeof routes>)("%s a library q
     db.add("lessonpracticequestions", { lessonpracticequestionid: id(210), lessonpracticeid: PR2, questionid: Q, lessonpracticequestionorder: 1, lessonpracticequestionstatus: true });
     db.add("levels", { levelid: L2, gradeid: G1, levelname: "ម៉ូឌុលទីពីរ", levelstatus: true });
     db.add("levelquizquestions", { levelquizquestionid: id(211), levelid: L2, questionid: Q, levelquizquestionorder: 1, levelquizquestionstatus: true });
-    expect(await refusal(act())).toEqual([{ field: "questionid", message: msg(`${LABEL.practice}, the practice of មេរៀនសរសេរ, ${LABEL.quiz} and 3 more`) }]);
+    expect(await refusal(act())).toEqual([{ field: "questionid", message: msg(`the practice of មេរៀនសរសេរ, ${LABEL.practice}, ${LABEL.quiz} and 3 more`) }]);
   });
 
   it("names a place once when the question is twice in the same quiz", async () => {
@@ -277,5 +277,82 @@ describe("a question in use stays on, and can be switched on and edited", () => 
     await new QuestionBusiness().updatequestion(question, user);
     expect(row("questions", "questionid", Q).questionstatus).toBe(true);
     expect(row("questions", "questionid", Q).isdeleted).toBe(false);
+  });
+});
+
+describe("how the places are named", () => {
+  const act = () => new QuestionBusiness().deletequestion(Q, user);
+  const said = async () => ((await refusal(act())) as Array<{ message: string }>)[0].message;
+  const practiceOf = (practiceid: string, lessonid: string, name: string | undefined, n: number) => {
+    db.add("lessonpractices", { lessonpracticeid: practiceid, lessonid, lessonpracticestatus: true, ...(name === undefined ? {} : { lessonpracticename: name }) });
+    db.add("lessonpracticequestions", { lessonpracticequestionid: id(300 + n), lessonpracticeid: practiceid, questionid: Q, lessonpracticequestionorder: n, lessonpracticequestionstatus: true });
+  };
+
+  it("two practices of one lesson are told apart by their names", async () => {
+    build();
+    practiceOf(id(31), S1, "លំហាត់ទីមួយ", 1);
+    practiceOf(id(32), S1, "លំហាត់ទីពីរ", 2);
+    expect(await said()).toBe(msg(`the practice លំហាត់ទីពីរ of ${LESSON} and the practice លំហាត់ទីមួយ of ${LESSON}`));
+  });
+
+  it("a quiz is named with its own name", async () => {
+    build();
+    row("lessonquizzes", "lessonquizid", QZ1).lessonquizname = "ការប្រលងចុងមេរៀន";
+    link("quiz");
+    expect(await said()).toBe(msg(`the quiz ការប្រលងចុងមេរៀន of ${LESSON}`));
+  });
+
+  it("a baseline and a midline of one curriculum are told apart by their names", async () => {
+    build();
+    row("curriculumbaseline", "curriculumbaselineid", BL1).baselinename = "ការវាយតម្លៃដើមគ្រា";
+    db.add("curriculumbaseline", { curriculumbaselineid: id(8), curriculumid: C1, baselinestatus: true, baselinename: "ការវាយតម្លៃពាក់កណ្ដាល" });
+    link("baseline", 1);
+    db.add("baselinequestion", { baselinequestionid: id(310), curriculumbaselineid: id(8), questionid: Q, baselinequestionorder: 1, baselinequestionstatus: true });
+    expect(await said()).toBe(msg(`the baseline ការវាយតម្លៃដើមគ្រា of ${CURRICULUM} and the baseline ការវាយតម្លៃពាក់កណ្ដាល of ${CURRICULUM}`));
+  });
+
+  it("a container with an empty or blank name keeps the plain form", async () => {
+    build();
+    practiceOf(id(31), S1, "", 1);
+    practiceOf(id(32), S1, "   ", 2);
+    practiceOf(id(33), S1, undefined, 3);
+    expect(await said()).toBe(msg(`the practice of ${LESSON}`));
+  });
+
+  it("a module quiz stays 'the quiz of <module>'", async () => {
+    build();
+    link("levelquiz");
+    expect(await said()).toBe(msg(LABEL.levelquiz));
+  });
+
+  it("places that read the same are named once, and '<n> more' counts the different texts left", async () => {
+    build();
+    // the same lesson name in two modules
+    db.add("levels", { levelid: L2, gradeid: G1, levelname: "ម៉ូឌុលទីពីរ", levelstatus: true });
+    db.add("lessons", { lessonid: S2, levelid: L2, lessonname: LESSON, lessonstatus: true });
+    practiceOf(id(31), S1, "លំហាត់", 1);
+    practiceOf(id(32), S2, "លំហាត់", 2);
+    expect(await said()).toBe(msg(`the practice លំហាត់ of ${LESSON}`));
+    // plus three other texts: three are named, one is left (not the folded copy)
+    link("quiz", 3);
+    link("levelquiz", 4);
+    link("baseline", 5);
+    expect(await said()).toBe(msg(`the practice លំហាត់ of ${LESSON}, the quiz of ${LESSON}, ${LABEL.levelquiz} and 1 more`));
+  });
+
+  it("the same places are named each time, whatever order the rows come back in", async () => {
+    const names = ["ក", "ខ", "គ", "ឃ", "ង"];
+    const texts: string[] = [];
+    for (const reversed of [false, true]) {
+      build();
+      names.forEach((name, i) => practiceOf(id(40 + i), S1, `លំហាត់${name}`, i + 1));
+      if (reversed) {
+        db.tables.lessonpractices.reverse();
+        db.tables.lessonpracticequestions.reverse();
+      }
+      texts.push(await said());
+    }
+    expect(texts[0]).toBe(texts[1]);
+    expect(texts[0]).toBe(msg(`the practice លំហាត់ក of ${LESSON}, the practice លំហាត់ខ of ${LESSON}, the practice លំហាត់គ of ${LESSON} and 2 more`));
   });
 });

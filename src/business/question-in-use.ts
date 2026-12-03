@@ -31,7 +31,13 @@ import { ownedIds } from "./content-scope";
  * Call it BEFORE anything is written.
  */
 
-type Place = { label: string; curriculumid: string };
+type Place = { label: string; curriculumid: string; kind: number; key: string };
+
+/** The name an author gave a practice, quiz or baseline (required, 3 to 100 characters, no default text); blank only on old rows. */
+const named = (kind: string, name: string | null | undefined, of: string): string => {
+  const trimmed = (name ?? "").trim();
+  return trimmed ? `the ${kind} ${trimmed} of ${of}` : `the ${kind} of ${of}`;
+};
 
 const MAX_NAMED = 3;
 const ids = (rows: Array<Record<string, unknown>>, column: string): string[] => [...new Set(rows.map((r) => r[column] as string).filter(Boolean))];
@@ -78,21 +84,21 @@ export const placesUsingQuestion = async (questionid: string): Promise<Place[]> 
 
   const practiceLinks = await lessonpracticequestions.findAll({ where: { questionid, lessonpracticequestionstatus: true }, attributes: ["lessonpracticeid"] });
   if (practiceLinks.length > 0) {
-    const practices = await lessonpractices.findAll({ where: { lessonpracticeid: { [Op.in]: ids(practiceLinks as never, "lessonpracticeid") } }, attributes: ["lessonpracticeid", "lessonid"] });
+    const practices = await lessonpractices.findAll({ where: { lessonpracticeid: { [Op.in]: ids(practiceLinks as never, "lessonpracticeid") } }, attributes: ["lessonpracticeid", "lessonid", "lessonpracticename"] });
     const live = await liveLessons(ids(practices as never, "lessonid"));
     for (const practice of practices) {
       const lesson = live.get(practice.lessonid);
-      if (lesson) add({ label: `the practice of ${lesson.name}`, curriculumid: lesson.curriculumid });
+      if (lesson) add({ label: named("practice", practice.lessonpracticename, lesson.name), curriculumid: lesson.curriculumid, kind: 0, key: practice.lessonpracticeid });
     }
   }
 
   const quizLinks = await lessonquizquestions.findAll({ where: { questionid, lessonquizquestionstatus: true }, attributes: ["lessonquizid"] });
   if (quizLinks.length > 0) {
-    const quizzes = await lessonquizzes.findAll({ where: { lessonquizid: { [Op.in]: ids(quizLinks as never, "lessonquizid") } }, attributes: ["lessonquizid", "lessonid"] });
+    const quizzes = await lessonquizzes.findAll({ where: { lessonquizid: { [Op.in]: ids(quizLinks as never, "lessonquizid") } }, attributes: ["lessonquizid", "lessonid", "lessonquizname"] });
     const live = await liveLessons(ids(quizzes as never, "lessonid"));
     for (const quiz of quizzes) {
       const lesson = live.get(quiz.lessonid);
-      if (lesson) add({ label: `the quiz of ${lesson.name}`, curriculumid: lesson.curriculumid });
+      if (lesson) add({ label: named("quiz", quiz.lessonquizname, lesson.name), curriculumid: lesson.curriculumid, kind: 1, key: quiz.lessonquizid });
     }
   }
 
@@ -101,20 +107,21 @@ export const placesUsingQuestion = async (questionid: string): Promise<Place[]> 
     const live = await liveLevels(ids(levelLinks as never, "levelid"));
     for (const levelid of ids(levelLinks as never, "levelid")) {
       const level = live.get(levelid);
-      if (level) add({ label: `the quiz of ${level.name}`, curriculumid: level.curriculumid });
+      if (level) add({ label: `the quiz of ${level.name}`, curriculumid: level.curriculumid, kind: 2, key: levelid });
     }
   }
 
   const baselineLinks = await baselinequestion.findAll({ where: { questionid, baselinequestionstatus: true, isdeleted: false }, attributes: ["curriculumbaselineid"] });
   if (baselineLinks.length > 0) {
-    const baselines = await curriculumbaseline.findAll({ where: { curriculumbaselineid: { [Op.in]: ids(baselineLinks as never, "curriculumbaselineid") }, isdeleted: false }, attributes: ["curriculumbaselineid", "curriculumid"] });
+    const baselines = await curriculumbaseline.findAll({ where: { curriculumbaselineid: { [Op.in]: ids(baselineLinks as never, "curriculumbaselineid") }, isdeleted: false }, attributes: ["curriculumbaselineid", "curriculumid", "baselinename"] });
     const live = await liveCurriculums(ids(baselines as never, "curriculumid"));
     for (const baseline of baselines) {
       const name = live.get(baseline.curriculumid);
-      if (name !== undefined) add({ label: `the baseline of ${name}`, curriculumid: baseline.curriculumid });
+      if (name !== undefined) add({ label: named("baseline", baseline.baselinename, name), curriculumid: baseline.curriculumid, kind: 3, key: baseline.curriculumbaselineid });
     }
   }
-  return places;
+  // a stable order (kind, then text, then id), so the same places are named each time whatever order the database returns them in
+  return places.sort((a, b) => a.kind - b.kind || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 };
 
 const joinPlaces = (items: string[]): string => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
@@ -128,10 +135,13 @@ export const assertQuestionNotInUse = async (org: OrgContext | undefined, questi
   const places = await placesUsingQuestion(questionid);
   if (places.length === 0) return;
   const inScope = org === undefined ? undefined : await ownedIds(org, "curriculum"); // undefined: everything is in scope
-  const named = inScope === undefined ? places : places.filter((p) => inScope.includes(p.curriculumid));
-  const hidden = places.length - named.length;
-  const shown = named.slice(0, MAX_NAMED).map((p) => p.label);
-  const more = named.length - shown.length + hidden;
+  const visible = inScope === undefined ? places : places.filter((p) => inScope.includes(p.curriculumid));
+  const hidden = places.length - visible.length;
+  // Places that read the same (two lessons of one name in two modules) are named once. "<n> more" counts the DIFFERENT
+  // texts not named (after that folding) plus every place in another organisation (one each: it has no text to fold on).
+  const labels = [...new Set(visible.map((p) => p.label))];
+  const shown = labels.slice(0, MAX_NAMED);
+  const more = labels.length - shown.length + hidden;
   const items = shown.length === 0 ? ["content of another organisation"] : more > 0 ? [...shown, `${more} more`] : shown;
   throw new ValidationException([{ field: "questionid", message: `This question is used in ${joinPlaces(items)}. Remove it there first.` }]);
 };
