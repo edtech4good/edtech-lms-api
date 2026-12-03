@@ -8,6 +8,7 @@ import { touchRow } from './touch-content';
 import { andScope, findOwnedLevel, findOwnedLevelQuizQuestion } from './content-scope';
 import { reorderChildren } from "./reorder-children";
 import { LevelBusiness } from './level.business';
+import { assertGradeKeepsPoints } from './grade-points-guard';
 
 /**
  * Built with the caller's context, every read and write here is limited to the rows in scope (a row of another
@@ -23,6 +24,17 @@ export class LevelQuizQuestionBusiness {
     private recomputeLevelPoints = async (levelid: string) => {
         const level = await levels.findOne({ where: { levelid } });
         if (level) await new LevelBusiness().updateLevelPoints(level);
+    };
+
+    /**
+     * Switching off or removing an ACTIVE question can take the level's `quiz_points` out of it (when it was the last active one), and so
+     * out of its grade. Refused (400, on `levelquizquestionid`) when that would leave the grade at 0 points.
+     */
+    private assertQuestionLeavingKeepsGradePoints = async (question: levelquizquestions) => {
+        if (!question.levelquizquestionstatus) return;
+        const level = await levels.findOne({ where: { levelid: question.levelid } });
+        if (!level) return;
+        await assertGradeKeepsPoints(level.gradeid, [{ level, what: { quizQuestionLeaving: question.levelquizquestionid } }], 'levelquizquestionid');
     };
 
     createLevelQuizQuestion = async (levelquizquestion: levelquizquestionsAttributes) => {
@@ -153,6 +165,7 @@ export class LevelQuizQuestionBusiness {
     deleteLevelQuizQuestion = async (levelquizquestionid: string) => {
         const tempdt = await this.getLevelQuizQuestionid(levelquizquestionid);
         if (tempdt) {
+            await this.assertQuestionLeavingKeepsGradePoints(tempdt);
             await tempdt.destroy();
             await touchRow(levels, { levelid: tempdt.levelid });
             await this.recomputeLevelPoints(tempdt.levelid);
@@ -191,6 +204,7 @@ export class LevelQuizQuestionBusiness {
     deactivateLevelQuizQuestion = async (levelquizquestionid: string) => {
         const tempdt = await this.getLevelQuizQuestionid(levelquizquestionid);
         if (tempdt) {
+            await this.assertQuestionLeavingKeepsGradePoints(tempdt);
             tempdt.levelquizquestionstatus = false;
             await tempdt.save({ fields: ['levelquizquestionstatus'] });
             await touchRow(levels, { levelid: tempdt.levelid });

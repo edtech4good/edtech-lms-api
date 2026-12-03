@@ -21,6 +21,7 @@ import { LessonLearningBusiness } from "./lessonlearning.business";
 import { LessonPracticeBusiness } from "./lessonpractice.business";
 import { LessonQuizBusiness } from "./lessonquiz.business";
 import { LevelBusiness } from "./level.business";
+import { assertGradeKeepsPoints } from "./grade-points-guard";
 import { OrgContext } from "src/decorators/org.decorator";
 import { andScope, findOwnedLesson, findOwnedLevel } from "./content-scope";
 import { ownersOfLevels } from "./row-owner";
@@ -200,6 +201,8 @@ export class LessonBusiness {
       const totalPoints = lesson.total_points ?? tempdt.total_points;
       const passingPoints = lesson.passing_points ?? tempdt.passing_points;
       assertPassMarkWithinTotal(totalPoints, passingPoints);
+      // a grade a learner can see keeps more than 0 points: refused before anything is written (judged on the grade that is left)
+      if (tempdt.lessonstatus) await this.assertLessonEditKeepsGradePoints(tempdt, lesson.levelid, totalPoints);
       tempdt.lessonname = lesson.lessonname;
       tempdt.lessondescription = lesson.lessondescription;
       tempdt.lessonorder = lesson.lessonorder;
@@ -236,6 +239,7 @@ export class LessonBusiness {
   deleteLesson = async (lessonid: string, user: LmsUserToken) => {
     const tempdt = await this.getLessonid(lessonid);
     if (tempdt) {
+      if (tempdt.lessonstatus) await this.assertLessonLeavingKeepsGradePoints(tempdt);
       tempdt.isdeleted = true;
       tempdt.deleted_at = new Date();
       tempdt.deleted_by = user.lmsuserid;
@@ -265,6 +269,7 @@ export class LessonBusiness {
   deavtivateLesson = async (lessonid: string) => {
     const tempdt = await this.getLessonid(lessonid);
     if (tempdt) {
+      if (tempdt.lessonstatus) await this.assertLessonLeavingKeepsGradePoints(tempdt);
       tempdt.lessonstatus = false;
       tempdt.updated_at = new Date();
       await tempdt.save({ fields: ["lessonstatus", "updated_at"] });
@@ -274,6 +279,32 @@ export class LessonBusiness {
     } else {
       return false;
     }
+  };
+
+  /** Switching a lesson off or deleting it takes its points out of its level, and so out of its grade. Refused (400, on `lessonid`) when that would leave the grade at 0. */
+  private assertLessonLeavingKeepsGradePoints = async (lesson: lessons) => {
+    const level = await levels.findOne({ where: { levelid: lesson.levelid } });
+    if (!level) return;
+    await assertGradeKeepsPoints(level.gradeid, [{ level, what: { lessons: { [lesson.lessonid]: null } } }], "lessonid");
+  };
+
+  /**
+   * An edit of a lesson that is switched on: moving it out of its level (the field is `levelid`) or setting its `total_points` lower
+   * can leave the grade at 0 points. A move to another level of the same grade is judged with the points arriving there.
+   */
+  private assertLessonEditKeepsGradePoints = async (lesson: lessons, newLevelid: string, newTotal: number) => {
+    const level = await levels.findOne({ where: { levelid: lesson.levelid } });
+    if (!level) return;
+    if (newLevelid === lesson.levelid) {
+      if (+newTotal !== +lesson.total_points) {
+        await assertGradeKeepsPoints(level.gradeid, [{ level, what: { lessons: { [lesson.lessonid]: +newTotal } } }], "total_points");
+      }
+      return;
+    }
+    const changes: Parameters<typeof assertGradeKeepsPoints>[1] = [{ level, what: { lessons: { [lesson.lessonid]: null } } }];
+    const target = await levels.findOne({ where: { levelid: newLevelid } });
+    if (target && target.gradeid === level.gradeid) changes.push({ level: target, what: { addedLessonPoints: +newTotal } });
+    await assertGradeKeepsPoints(level.gradeid, changes, "levelid");
   };
   isexistsLessonName = async (lesson: lessonsAttributes) => {
     let where: WhereOptions<lessonsAttributes> = {
