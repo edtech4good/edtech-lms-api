@@ -145,6 +145,7 @@ import { studentlearningprogress } from "src/models/data-models/studentlearningp
 import { studentgradesprogress } from "src/models/data-models/studentgradesprogress";
 import { studentlessonsprogress } from "src/models/data-models/studentlessonprogress";
 import { studentlevelsprogress } from "src/models/data-models/studentlevelsprogress";
+import { contentimports } from "src/models/data-models/contentimports";
 import { studentactives } from "src/models/data-models/studentactives";
 import { studentpoints } from "src/models/data-models/studentpoints";
 import { logfiles } from "src/models/data-models/logfiles";
@@ -193,6 +194,7 @@ export {
   studentlearningprogress,
   studentgradesprogress,
   studentlevelsprogress,
+  contentimports,
   studentlessonsprogress,
   studentactives,
   studentpoints
@@ -310,6 +312,7 @@ export function initModels(sequelize: Sequelize) {
   studentlearningprogress.initModel(sequelize);
   studentgradesprogress.initModel(sequelize);
   studentlevelsprogress.initModel(sequelize);
+  contentimports.initModel(sequelize);
   studentlessonsprogress.initModel(sequelize);
   studentactives.initModel(sequelize);
   studentpoints.initModel(sequelize);
@@ -689,6 +692,7 @@ export function initModels(sequelize: Sequelize) {
     studentlearningprogress,
     studentgradesprogress,
     studentlevelsprogress,
+    contentimports,
     studentlessonsprogress,
     studentactives,
     studentpoints,

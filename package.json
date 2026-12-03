@@ -25,6 +25,7 @@
     "seed:local": "node scripts/seed-local-dev.js",
     "seed:demo": "node scripts/seed-demo-content.js",
     "seed:dcrs": "node scripts/seed-dcrs-content.js",
+    "dcrs:mark-imported": "node scripts/dcrs-mark-imported.js",
     "db:check-schoolid": "ts-node --transpile-only -r tsconfig-paths/register -P tsconfig.json scripts/check-school-id-invariant.ts",
     "db:check-owners": "ts-node --transpile-only -r tsconfig-paths/register -P tsconfig.json scripts/check-owners.ts",
     "db:check-indexes": "ts-node --transpile-only -r tsconfig-paths/register -P tsconfig.json scripts/check-model-indexes.ts",
