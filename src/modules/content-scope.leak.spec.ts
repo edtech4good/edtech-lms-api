@@ -282,6 +282,12 @@ describe("content is confined to the caller's organisation", () => {
     return absent.status;
   };
   const stored = (table: ContentTable, key: string, id: string) => db.tables[table].find((r) => r[key] === id)!;
+  /** A library question that is used cannot be deleted or switched off (question-in-use.ts): take it out of the places that use it first. */
+  const unlinkQuestion = (questionid: string) => {
+    for (const table of ["lessonpracticequestions", "lessonquizquestions", "levelquizquestions", "baselinequestion"] as const) {
+      db.tables[table] = db.tables[table].filter((r) => r.questionid !== questionid);
+    }
+  };
 
   // ───────────────────────────── curriculums ─────────────────────────────
   describe("GET /curriculum/all", () => {
@@ -4128,7 +4134,13 @@ describe("content is confined to the caller's organisation", () => {
   });
 
   describe("DELETE /question/:questionid", () => {
+    it.each(IN_X)("%s: X's question that is in use is refused (400, naming the place), nothing written", async (who) => {
+      const res = await refuses(who, "delete", `/question/${TX.question}`);
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "questionid", message: expect.stringMatching(/^This question is used in .+\. Remove it there first\.$/) }]);
+    });
     it.each(IN_X)("%s: deletes X's question", async (who) => {
+      unlinkQuestion(TX.question);
       expect((await send(who, "delete", `/question/${TX.question}`)).status).toBe(200);
       expect(stored("questions", "questionid", TX.question).isdeleted).toBe(true);
     });
@@ -4139,6 +4151,7 @@ describe("content is confined to the caller's organisation", () => {
       expect(await asAbsentPath(who, "delete", (id) => r(`/question/${id}`), "questionid", TX.question, TY.question)).toBe(400);
     });
     it("a platform user not acting: any question", async () => {
+      unlinkQuestion(TU.question);
       expect((await send(NOT_ACTING, "delete", `/question/${TU.question}`)).status).toBe(200);
       expect(stored("questions", "questionid", TU.question).isdeleted).toBe(true);
     });
@@ -4284,7 +4297,13 @@ describe("content is confined to the caller's organisation", () => {
   });
 
   describe("PUT /question/deactivate/:questionid", () => {
+    it.each(IN_X)("%s: X's question that is in use is refused (400, naming the place), nothing written", async (who) => {
+      const res = await refuses(who, "put", `/question/deactivate/${TX.question}`);
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "questionid", message: expect.stringMatching(/^This question is used in .+\. Remove it there first\.$/) }]);
+    });
     it.each(IN_X)("%s: deactivates X's question", async (who) => {
+      unlinkQuestion(TX.question);
       expect((await send(who, "put", `/question/deactivate/${TX.question}`)).status).toBe(200);
       expect(stored("questions", "questionid", TX.question).questionstatus).toBe(false);
     });
@@ -4295,6 +4314,7 @@ describe("content is confined to the caller's organisation", () => {
       expect(await asAbsentPath(who, "put", (id) => r(`/question/deactivate/${id}`), "questionid", TX.question, TY.question)).toBe(400);
     });
     it("a platform user not acting: any question", async () => {
+      unlinkQuestion(TU.question);
       expect((await send(NOT_ACTING, "put", `/question/deactivate/${TU.question}`)).status).toBe(200);
       expect(stored("questions", "questionid", TU.question).questionstatus).toBe(false);
     });
