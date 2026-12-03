@@ -8,7 +8,6 @@ import { v4 as uuidv4 } from "uuid";
 import {
   grades,
   lessons,
-  levelquizquestions,
   levels,
   levelsAttributes,
 } from "../models/data-models/init-models";
@@ -16,6 +15,7 @@ import { buildWhere } from "../services/util.service";
 import { OrgContext } from "src/decorators/org.decorator";
 import { ValidationException } from "src/models/ValidationException";
 import { andScope, findOwnedGrade, findOwnedLevel } from "./content-scope";
+import { assertGradeKeepsPoints, computeLevelPoints, sumOtherLevelPoints } from "./grade-points-guard";
 import { andOrganisation, extractOrganisationFilter, ownersOfGrades } from "./row-owner";
 
 /**
@@ -186,6 +186,13 @@ export class LevelBusiness {
     const tempdt = await this.getLevelid(level.levelid);
     if (tempdt) {
       const previousGradeid = tempdt.gradeid;
+      const newQuizPoints = level.quiz_points ?? tempdt.quiz_points;
+      // a grade a learner can see keeps more than 0 points: refused before anything is written
+      if (previousGradeid !== level.gradeid) {
+        await assertGradeKeepsPoints(previousGradeid, [{ level: tempdt, removed: true }], "gradeid");
+      } else if (newQuizPoints !== tempdt.quiz_points) {
+        await assertGradeKeepsPoints(previousGradeid, [{ level: tempdt, what: { quizPoints: newQuizPoints } }], "quiz_points");
+      }
       tempdt.levelname = level.levelname;
       tempdt.leveldescription = level.leveldescription;
       tempdt.levelorder = level.levelorder;
@@ -229,6 +236,7 @@ export class LevelBusiness {
           { field: "levelid", message: `${tempdt.levelname} still has ${held} ${held === 1 ? "lesson" : "lessons"}. Delete or move ${held === 1 ? "it" : "them"} first.` },
         ]);
       }
+      await assertGradeKeepsPoints(tempdt.gradeid, [{ level: tempdt, removed: true }], "levelid");
       tempdt.isdeleted = true;
       tempdt.deleted_at = new Date();
       tempdt.deleted_by = user.lmsuserid;
@@ -263,11 +271,7 @@ export class LevelBusiness {
     const tempdt = await this.getLevelid(levelid);
     if (tempdt) {
       if (tempdt.levelstatus) {
-        const others = await levels.findAll({
-          where: { gradeid: tempdt.gradeid, isdeleted: false, levelstatus: true, levelid: { [Op.ne]: tempdt.levelid } },
-          attributes: [[fn("sum", col("points")), "points"]],
-        });
-        const otherPoints = +(others[0]?.points ?? 0);
+        const otherPoints = await sumOtherLevelPoints(tempdt.gradeid, [tempdt.levelid]);
         if (otherPoints <= 0) {
           const grade = await grades.findOne({ where: { gradeid: tempdt.gradeid } });
           throw new ValidationException([
@@ -323,20 +327,7 @@ export class LevelBusiness {
    */
   updateLevelPoints = async (level?: levels, levelid?: string, ) => {
     if (level) {
-      const lessonspoints = await lessons.findAll({
-        where: {
-          levelid: level ? level.levelid : levelid,
-          isdeleted: false,
-          lessonstatus: true,
-        },
-        attributes: [
-          [fn("sum", col("total_points")), "total_points"],
-        ],
-      });
-      const quizRows = await levelquizquestions.count({
-        where: { levelid: level.levelid, levelquizquestionstatus: true },
-      });
-      level.points = +(lessonspoints[0]?.total_points ?? 0) + (quizRows > 0 ? +(level.quiz_points ?? 0) : 0);
+      level.points = await computeLevelPoints(level);
       await level.save({ fields: ["points"] });
       await this.updateGradePoints(level.gradeid);
     }
