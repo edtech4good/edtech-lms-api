@@ -355,4 +355,31 @@ describe("how the places are named", () => {
     expect(texts[0]).toBe(texts[1]);
     expect(texts[0]).toBe(msg(`the practice លំហាត់ក of ${LESSON}, the practice លំហាត់ខ of ${LESSON}, the practice លំហាត់គ of ${LESSON} and 2 more`));
   });
+
+  it("a name that is only the lesson's or the curriculum's own name keeps the plain form (spaces around it do not matter)", async () => {
+    build();
+    practiceOf(id(31), S1, LESSON, 1);
+    row("lessonquizzes", "lessonquizid", QZ1).lessonquizname = `  ${LESSON} `;
+    link("quiz");
+    row("curriculumbaseline", "curriculumbaselineid", BL1).baselinename = CURRICULUM;
+    link("baseline", 3);
+    expect(await said()).toBe(msg(`${LABEL.practice}, ${LABEL.quiz} and ${LABEL.baseline}`));
+  });
+
+  it("several places in other organisations are each counted: two hidden plus visible ones", async () => {
+    build();
+    link("practice", 1);
+    link("quiz", 2);
+    // two places of organisation 2, which an organisation 1 caller is never told about
+    db.add("curriculums", { curriculumid: C2, curriculumname: "កម្មវិធីសិក្សាផ្សេង", organisationid: O2 });
+    db.add("grades", { gradeid: G2, curriculumid: C2, gradename: "ថ្នាក់ផ្សេង", gradestatus: true });
+    db.add("levels", { levelid: L2, gradeid: G2, levelname: "ម៉ូឌុលផ្សេង", levelstatus: true });
+    db.add("lessons", { lessonid: S2, levelid: L2, lessonname: "មេរៀនផ្សេង", lessonstatus: true });
+    db.add("lessonpractices", { lessonpracticeid: PR2, lessonid: S2, lessonpracticestatus: true });
+    db.add("lessonpracticequestions", { lessonpracticequestionid: id(320), lessonpracticeid: PR2, questionid: Q, lessonpracticequestionorder: 1, lessonpracticequestionstatus: true });
+    db.add("levelquizquestions", { levelquizquestionid: id(321), levelid: L2, questionid: Q, levelquizquestionorder: 1, levelquizquestionstatus: true });
+    const fields = await refusal(new QuestionBusiness(org(O1)).deletequestion(Q, user));
+    expect(fields).toEqual([{ field: "questionid", message: msg(`${LABEL.practice}, ${LABEL.quiz} and 2 more`) }]);
+    expect(JSON.stringify(fields)).not.toContain("ផ្សេង");
+  });
 });

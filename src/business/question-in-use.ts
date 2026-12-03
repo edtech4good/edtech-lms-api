@@ -31,12 +31,15 @@ import { ownedIds } from "./content-scope";
  * Call it BEFORE anything is written.
  */
 
-type Place = { label: string; curriculumid: string; kind: number; key: string };
+type Place = { label: string; curriculumid: string; kind: number };
 
-/** The name an author gave a practice, quiz or baseline (required, 3 to 100 characters, no default text); blank only on old rows. */
+/**
+ * The name an author gave a practice or quiz (required, 3 to 100 characters, no default text) or a baseline (1 to 300). Blank on old
+ * rows. A name that is only the lesson's (or curriculum's) own name, as imported content has, adds nothing: the plain form is used.
+ */
 const named = (kind: string, name: string | null | undefined, of: string): string => {
   const trimmed = (name ?? "").trim();
-  return trimmed ? `the ${kind} ${trimmed} of ${of}` : `the ${kind} of ${of}`;
+  return trimmed && trimmed !== of.trim() ? `the ${kind} ${trimmed} of ${of}` : `the ${kind} of ${of}`;
 };
 
 const MAX_NAMED = 3;
@@ -88,7 +91,7 @@ export const placesUsingQuestion = async (questionid: string): Promise<Place[]> 
     const live = await liveLessons(ids(practices as never, "lessonid"));
     for (const practice of practices) {
       const lesson = live.get(practice.lessonid);
-      if (lesson) add({ label: named("practice", practice.lessonpracticename, lesson.name), curriculumid: lesson.curriculumid, kind: 0, key: practice.lessonpracticeid });
+      if (lesson) add({ label: named("practice", practice.lessonpracticename, lesson.name), curriculumid: lesson.curriculumid, kind: 0 });
     }
   }
 
@@ -98,7 +101,7 @@ export const placesUsingQuestion = async (questionid: string): Promise<Place[]> 
     const live = await liveLessons(ids(quizzes as never, "lessonid"));
     for (const quiz of quizzes) {
       const lesson = live.get(quiz.lessonid);
-      if (lesson) add({ label: named("quiz", quiz.lessonquizname, lesson.name), curriculumid: lesson.curriculumid, kind: 1, key: quiz.lessonquizid });
+      if (lesson) add({ label: named("quiz", quiz.lessonquizname, lesson.name), curriculumid: lesson.curriculumid, kind: 1 });
     }
   }
 
@@ -107,7 +110,7 @@ export const placesUsingQuestion = async (questionid: string): Promise<Place[]> 
     const live = await liveLevels(ids(levelLinks as never, "levelid"));
     for (const levelid of ids(levelLinks as never, "levelid")) {
       const level = live.get(levelid);
-      if (level) add({ label: `the quiz of ${level.name}`, curriculumid: level.curriculumid, kind: 2, key: levelid });
+      if (level) add({ label: `the quiz of ${level.name}`, curriculumid: level.curriculumid, kind: 2 });
     }
   }
 
@@ -117,11 +120,11 @@ export const placesUsingQuestion = async (questionid: string): Promise<Place[]> 
     const live = await liveCurriculums(ids(baselines as never, "curriculumid"));
     for (const baseline of baselines) {
       const name = live.get(baseline.curriculumid);
-      if (name !== undefined) add({ label: named("baseline", baseline.baselinename, name), curriculumid: baseline.curriculumid, kind: 3, key: baseline.curriculumbaselineid });
+      if (name !== undefined) add({ label: named("baseline", baseline.baselinename, name), curriculumid: baseline.curriculumid, kind: 3 });
     }
   }
-  // a stable order (kind, then text, then id), so the same places are named each time whatever order the database returns them in
-  return places.sort((a, b) => a.kind - b.kind || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  // a stable order (kind, then text), so the same places are named each time whatever order the database returns them in
+  return places.sort((a, b) => a.kind - b.kind || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
 };
 
 const joinPlaces = (items: string[]): string => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
