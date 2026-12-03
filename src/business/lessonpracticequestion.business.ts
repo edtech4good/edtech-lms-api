@@ -11,6 +11,7 @@ import {
 } from "../models/data-models/init-models";
 
 import { OrgContext } from "src/decorators/org.decorator";
+import { touchRow } from "./touch-content";
 import { andScope, findOwnedPracticeQuestion, findOwnedPractice } from "./content-scope";
 
 /**
@@ -26,7 +27,9 @@ export class LessonPracticeQuestionBusiness {
   ) => {
     lessonpracticequestion.lessonpracticequestionid = uuidv4();
     lessonpracticequestion.lessonpracticequestionstatus = true;
-    return await lessonpracticequestions.create(lessonpracticequestion);
+    const created = await lessonpracticequestions.create(lessonpracticequestion);
+    await touchRow(lessonpractices, { lessonpracticeid: lessonpracticequestion.lessonpracticeid });
+    return created;
   };
   getLessonPracticeQuestionbyid = async (lessonpracticequestionid: string) => {
     if (this.org) {
@@ -166,6 +169,7 @@ export class LessonPracticeQuestionBusiness {
     const tempdt = await this.getLessonPracticeQuestionid(lessonpracticequestionid);
     if (tempdt) {
       await tempdt.destroy();
+      await touchRow(lessonpractices, { lessonpracticeid: tempdt.lessonpracticeid });
       return true;
     } else {
       return false;
@@ -177,6 +181,7 @@ export class LessonPracticeQuestionBusiness {
     if (tempdt) {
       tempdt.lessonpracticequestionstatus = true;
       await tempdt.save({ fields: ["lessonpracticequestionstatus"] });
+      await touchRow(lessonpractices, { lessonpracticeid: tempdt.lessonpracticeid });
       return true;
     } else {
       return false;
@@ -191,6 +196,7 @@ export class LessonPracticeQuestionBusiness {
     if (tempdt) {
       tempdt.lessonpracticequestionorder = lessonpracticequestionorder;
       await tempdt.save({ fields: ["lessonpracticequestionorder"] });
+      await touchRow(lessonpractices, { lessonpracticeid: tempdt.lessonpracticeid });
       return true;
     } else {
       return false;
@@ -202,6 +208,7 @@ export class LessonPracticeQuestionBusiness {
     if (tempdt) {
       tempdt.lessonpracticequestionstatus = false;
       await tempdt.save({ fields: ["lessonpracticequestionstatus"] });
+      await touchRow(lessonpractices, { lessonpracticeid: tempdt.lessonpracticeid });
       return true;
     } else {
       return false;

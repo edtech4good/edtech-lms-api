@@ -56,11 +56,11 @@ import {
 
 // Pinned on purpose. When you add or remove a route, update these numbers AND
 // run `npm run routes:policy -- --write` to refresh the committed files.
-const EXPECTED_TOTAL = 315;
+const EXPECTED_TOTAL = 316;
 const EXPECTED_BY_POLICY = {
   public: 12,
   self: 5,
-  owned: 275,
+  owned: 276,
   platform: 18,
   server: 0,
   global: 5,
@@ -69,13 +69,13 @@ const EXPECTED_BY_POLICY = {
 // How the routes divide by enforcement, stated explicitly (they sum to the
 // total):
 //  - enforced: by a guard (self 5 + global 5 + platform with PlatformGuard 18
-//    = 28), or, for an owned or server route, by the spec it names (275 owned,
-//    listed below, + 0 server = 275) = 303
+//    = 28), or, for an owned or server route, by the spec it names (276 owned,
+//    listed below, + 0 server = 276) = 304
 //  - not applicable (public): 12
 //  - pending the organisation boundary: owned or server without a proving spec
 //    0 + platform without PlatformGuard 0 = 0
 const EXPECTED_ENFORCED_BY_GUARD = 28;
-const EXPECTED_ENFORCED_BY_SPEC = 275;
+const EXPECTED_ENFORCED_BY_SPEC = 276;
 const EXPECTED_ENFORCED = EXPECTED_ENFORCED_BY_GUARD + EXPECTED_ENFORCED_BY_SPEC;
 const EXPECTED_NOT_APPLICABLE = 12;
 const EXPECTED_PENDING = 0;
@@ -337,6 +337,7 @@ const EXPECTED_OWNED_ENFORCED = [
   "PUT /level/quiz/question/order/:levelquizquestionid/:levelquizquestionorder",
   "PUT /level/quiz/question/setlesson/:levelquizquestionid",
   "PUT /level/reorder/:gradeid",
+  "PUT /organisation/labels/:organisationid",
   "PUT /question/:questionid",
   "PUT /question/:questionid/questionidentifier/:questionidentifier",
   "PUT /question/activate/:questionid",
@@ -428,7 +429,7 @@ describe("route inventory (real application wiring)", () => {
 
   it("finds routes in the registered controllers, including the organisation routes", () => {
     expect(routes.length).toBeGreaterThan(0);
-    expect(routes.filter((r) => r.controller === "OrganisationController")).toHaveLength(6);
+    expect(routes.filter((r) => r.controller === "OrganisationController")).toHaveLength(7);
   });
 
   it("gives every route an @OrgPolicy", () => {

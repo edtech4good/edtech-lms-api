@@ -2290,7 +2290,8 @@ describe("content is confined to the caller's organisation", () => {
     /** The tables as they stood, with only the order of the named grades changed to 1..n in the order given. */
     const afterReorder = (before: Record<string, Row[]>, list: string[]) => {
       const expected = JSON.parse(JSON.stringify(before)) as Record<string, Row[]>;
-      for (const [index, id] of list.entries()) expected.grades.find((r) => r.gradeid === id)!.gradeorder = index + 1;
+      // the order and the edit time of each row named change (the curriculum tree reads edit times), nothing else
+      for (const [index, id] of list.entries()) Object.assign(expected.grades.find((r) => r.gradeid === id)!, { gradeorder: index + 1, updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
       return expected;
     };
     it.each(IN_X)("%s: sets the order of X's curriculum's grades to 1..n in the order given, and nothing else changes", async (who) => {
@@ -2399,7 +2400,8 @@ describe("content is confined to the caller's organisation", () => {
     /** The tables as they stood, with only the order of the named levels changed to 1..n in the order given. */
     const afterReorder = (before: Record<string, Row[]>, list: string[]) => {
       const expected = JSON.parse(JSON.stringify(before)) as Record<string, Row[]>;
-      for (const [index, id] of list.entries()) expected.levels.find((r) => r.levelid === id)!.levelorder = index + 1;
+      // the order and the edit time of each row named change (the curriculum tree reads edit times), nothing else
+      for (const [index, id] of list.entries()) Object.assign(expected.levels.find((r) => r.levelid === id)!, { levelorder: index + 1, updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
       return expected;
     };
     it.each(IN_X)("%s: sets the order of X's grade's levels to 1..n in the order given, and nothing else changes", async (who) => {
@@ -2508,7 +2510,8 @@ describe("content is confined to the caller's organisation", () => {
     /** The tables as they stood, with only the order of the named lessons changed to 1..n in the order given. */
     const afterReorder = (before: Record<string, Row[]>, list: string[]) => {
       const expected = JSON.parse(JSON.stringify(before)) as Record<string, Row[]>;
-      for (const [index, id] of list.entries()) expected.lessons.find((r) => r.lessonid === id)!.lessonorder = index + 1;
+      // the order and the edit time of each row named change (the curriculum tree reads edit times), nothing else
+      for (const [index, id] of list.entries()) Object.assign(expected.lessons.find((r) => r.lessonid === id)!, { lessonorder: index + 1, updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
       return expected;
     };
     it.each(IN_X)("%s: sets the order of X's level's lessons to 1..n in the order given, and nothing else changes", async (who) => {
@@ -2616,7 +2619,8 @@ describe("content is confined to the caller's organisation", () => {
     /** The tables as they stood, with only the order of the named quizs changed to 1..n in the order given. */
     const afterReorder = (before: Record<string, Row[]>, list: string[]) => {
       const expected = JSON.parse(JSON.stringify(before)) as Record<string, Row[]>;
-      for (const [index, id] of list.entries()) expected.lessonquizzes.find((r) => r.lessonquizid === id)!.lessonquizorder = index + 1;
+      // the order and the edit time of each row named change (the curriculum tree reads edit times), nothing else
+      for (const [index, id] of list.entries()) Object.assign(expected.lessonquizzes.find((r) => r.lessonquizid === id)!, { lessonquizorder: index + 1, updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
       return expected;
     };
     it.each(IN_X)("%s: sets the order of X's lesson's quizs to 1..n in the order given, and nothing else changes", async (who) => {
@@ -2715,7 +2719,8 @@ describe("content is confined to the caller's organisation", () => {
     /** The tables as they stood, with only the order of the named practices changed to 1..n in the order given. */
     const afterReorder = (before: Record<string, Row[]>, list: string[]) => {
       const expected = JSON.parse(JSON.stringify(before)) as Record<string, Row[]>;
-      for (const [index, id] of list.entries()) expected.lessonpractices.find((r) => r.lessonpracticeid === id)!.lessonpracticeorder = index + 1;
+      // the order and the edit time of each row named change (the curriculum tree reads edit times), nothing else
+      for (const [index, id] of list.entries()) Object.assign(expected.lessonpractices.find((r) => r.lessonpracticeid === id)!, { lessonpracticeorder: index + 1, updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
       return expected;
     };
     it.each(IN_X)("%s: sets the order of X's lesson's practices to 1..n in the order given, and nothing else changes", async (who) => {

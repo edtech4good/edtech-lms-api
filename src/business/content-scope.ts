@@ -194,6 +194,10 @@ const KINDS: Record<ContentKind, KindInfo> = {
   },
 };
 
+/** The model of a kind of content row and the name of its primary key (to write the row without reading it again). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const tableOfKind = (kind: ContentKind): { model: ModelStatic<any>; key: string } => ({ model: KINDS[kind].model, key: KINDS[kind].key });
+
 /** The 404 a route answers with for a row of this kind that is not there or not the caller's. */
 export const missingOf = (kind: ContentKind) => () => notFoundError(KINDS[kind].missing);
 

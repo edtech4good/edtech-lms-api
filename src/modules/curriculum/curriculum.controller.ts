@@ -349,7 +349,7 @@ export class CurriculumController {
   @Get("tree")
   @ApiResponse({
     status: 200,
-    description: "Curriculums tree fetch successfully",
+    description: "Curriculums tree: curricula > grades (by gradeorder) > levels (by levelorder) > lessons (by lessonorder), each the whole row (points, on/off column, isdeleted). Beside the row: `state` (published, changed or never) on every curriculum, grade, level and lesson; `childcount` (a lesson: learnings, practices, quizzes, plans, practicequestions, quizquestions); `levelquiz` { questioncount, activequestioncount } on a level; on a curriculum `enrolmentcount`, `publicationstatus`, `publishedat` and `labels` { labelsresolved, hideSingleItemTiers } of its organisation.",
   })
   @ApiResponse({
     status: 400,
@@ -374,7 +374,7 @@ export class CurriculumController {
   @Get("tree/:curriculumid")
   @ApiResponse({
     status: 200,
-    description: "Curriculum tree fetch successfully",
+    description: "One curriculum, as in the whole tree: curricula > grades (by gradeorder) > levels (by levelorder) > lessons (by lessonorder), each the whole row (points, on/off column, isdeleted). Beside the row: `state` (published, changed or never) on every curriculum, grade, level and lesson; `childcount` (a lesson: learnings, practices, quizzes, plans, practicequestions, quizquestions); `levelquiz` { questioncount, activequestioncount } on a level; on a curriculum `enrolmentcount`, `publicationstatus`, `publishedat` and `labels` { labelsresolved, hideSingleItemTiers } of its organisation.",
   })
   @ApiResponse({
     status: 400,

@@ -203,6 +203,7 @@ const ASSOCS: Record<string, Record<string, Assoc>> = {
     curriculumbaseline: { table: "curriculumbaseline", local: "curriculumbaselineid", remote: "curriculumbaselineid" },
     question: { table: "questions", local: "questionid", remote: "questionid" },
   },
+  organisationcountry: { country: { table: "countries", local: "countryid", remote: "countryid" } },
   feedbacks: {
     schooluser: { table: "schoolusers", local: "created_by", remote: "schooluserid" },
     curriculum: { table: "curriculums", local: "curriculumid", remote: "curriculumid" },
