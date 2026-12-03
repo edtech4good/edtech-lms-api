@@ -17,7 +17,8 @@ import { organisations } from "src/models/data-models/organisations";
 import { ErrorCode } from "src/models/enums/errorcode.enum";
 import { Permission, SUPERADMIN } from "src/models/enums/permissions.enum";
 import { dbinstance, rollbackQuietly } from "src/services/dbservice";
-import { ContentKind, findOwned } from "./content-scope";
+import { ContentKind, findOwned, tableOfKind } from "./content-scope";
+import { touchRow } from "./touch-content";
 import {
   Owner,
   ownerOfCurriculum,
@@ -353,6 +354,11 @@ export const deleteTranslations = async (org: OrgContext, tablename: string, row
     return { tablename, rowid, language, deleted: 0 };
   }
   const deleted = await contenttranslations.destroy({ where: { organisationid: parent.organisationid, tablename, rowid, language } });
+  if (deleted > 0) {
+    // the deleted rows leave nothing behind to see, so the row that owned them is stamped (the curriculum tree reads "changed since the publication" from edit times)
+    const { model, key } = tableOfKind(info.kind);
+    await touchRow(model, { [key]: rowid });
+  }
   return { tablename, rowid, language, deleted };
 };
 

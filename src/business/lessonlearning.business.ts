@@ -12,6 +12,7 @@ import {
 import { LessonBusiness } from "./lesson.business";
 
 import { OrgContext } from "src/decorators/org.decorator";
+import { touchRow } from "./touch-content";
 import { dbinstance, rollbackQuietly } from "src/services/dbservice";
 import { ValidationException } from "src/models/ValidationException";
 import { andScope, findOwnedLearning, findOwnedLesson } from "./content-scope";
@@ -197,6 +198,7 @@ export class LessonLearningBusiness {
     const tempdt = await this.getLessonLearningid(lessonlearningid);
     if (tempdt) {
       await tempdt.destroy();
+      await touchRow(lessons, { lessonid: tempdt.lessonid });
       const lessonbusiness = new LessonBusiness();
       await lessonbusiness.updatelearningpracticequiz(tempdt.lessonid);
       return true;
@@ -210,6 +212,7 @@ export class LessonLearningBusiness {
     if (tempdt) {
       tempdt.lessonlearningstatus = true;
       await tempdt.save({ fields: ["lessonlearningstatus"] });
+      await touchRow(lessons, { lessonid: tempdt.lessonid });
       return true;
     } else {
       return false;
@@ -224,6 +227,7 @@ export class LessonLearningBusiness {
     if (tempdt) {
       tempdt.lessonlearningorder = lessonlearningorder;
       await tempdt.save({ fields: ["lessonlearningorder"] });
+      await touchRow(lessons, { lessonid: tempdt.lessonid });
       return true;
     } else {
       return false;
@@ -256,8 +260,8 @@ export class LessonLearningBusiness {
     try {
       for (const [index, id] of lessonlearningids.entries()) {
         await lessonlearnings.update(
-          { lessonlearningorder: index + 1 },
-          { where: { lessonlearningid: id, lessonid }, fields: ["lessonlearningorder"], transaction },
+          { lessonlearningorder: index + 1, updated_at: new Date() },
+          { where: { lessonlearningid: id, lessonid }, fields: ["lessonlearningorder", "updated_at"], transaction },
         );
       }
       await transaction.commit();
@@ -292,6 +296,9 @@ export class LessonLearningBusiness {
         tempdt.lessonlearningbody = lessonlearning.lessonlearningbody;
         fields.push("lessonlearningbody");
       }
+      // the model keeps no automatic edit time, so it is set here: the curriculum tree reads "changed since the publication" from it
+      tempdt.updated_at = new Date();
+      fields.push("updated_at");
       await tempdt.save({ fields });
       return true;
     } else {
@@ -304,6 +311,7 @@ export class LessonLearningBusiness {
     if (tempdt) {
       tempdt.lessonlearningstatus = false;
       await tempdt.save({ fields: ["lessonlearningstatus"] });
+      await touchRow(lessons, { lessonid: tempdt.lessonid });
       return true;
     } else {
       return false;

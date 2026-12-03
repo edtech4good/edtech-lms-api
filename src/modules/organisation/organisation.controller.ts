@@ -60,6 +60,8 @@ import {
   OrganisationGetAllResponse,
 } from "./models/OrganisationResponse";
 import { OrgPolicy } from "src/decorators/orgPolicy.decorator";
+import type { LabelChanges } from "src/business/tier-labels";
+import { updateorganisationlabels } from "./organisation.labels.validator";
 
 /**
  * Organisations (docs/admin-organisations-schema.md): platform-only for now.
@@ -197,6 +199,38 @@ export class OrganisationController {
       },
       body.countryids,
       user,
+    );
+    return { error: false, data };
+  }
+
+  @OrgPolicy("owned", { enforcedBy: "src/modules/organisation/organisation-labels.scope.spec.ts" })
+  @Put("labels/:organisationid")
+  @ApiResponse({
+    status: 200,
+    description: "Organisation tier labels updated: the organisation with its resolved labels (`labelsresolved`, `hideSingleItemTiers`). Nothing is pushed to the learning server.",
+    schema: { $ref: getSchemaPath(OrganisationCreateResponse) },
+  })
+  @ApiResponse({ status: 400, description: "The labels are not valid" })
+  @ApiResponse({ status: 401, description: "Not signed in" })
+  @ApiResponse({ status: 403, description: "No update_organisation" })
+  @ApiResponse({ status: 404, description: "No such organisation, or another organisation's" })
+  @ApiParam({ name: "organisationid", type: "string", required: true })
+  @UseInterceptors(new RejectPrototypeKeysInterceptor(), new SchemaValidationInterceptor(updateorganisationlabels))
+  @RequirePermissions(Permission.UPDATE_ORGANISATION)
+  @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
+  @HttpCode(HttpStatus.OK)
+  async updatelabels(
+    @Param("organisationid") organisationid: string,
+    @Body() body: LabelChanges,
+    @User() user: LmsUserToken,
+    @Org() org: OrgContext,
+  ): Promise<OrganisationCreateResponse> {
+    // the keys are named one by one: what is passed on is never the request object itself
+    const data = await new OrganisationBusiness().updateLabels(
+      organisationid,
+      { labelPreset: body.labelPreset, labels: body.labels, hideSingleItemTiers: body.hideSingleItemTiers },
+      user,
+      org,
     );
     return { error: false, data };
   }

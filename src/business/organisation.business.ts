@@ -15,6 +15,10 @@ import { schools } from "../models/data-models/school";
 import { tokens } from "../models/data-models/tokens";
 import { contenttranslations } from "../models/data-models/contenttranslations";
 import { normaliseLanguage } from "src/constants/content-translations";
+import { LABEL_KEYS } from "src/constants/tier-labels";
+import { OrgContext } from "src/decorators/org.decorator";
+import { scopeOf } from "./org-scope";
+import { applyLabelChanges, LabelChanges, resolveTierLabels, ResolvedLabels } from "./tier-labels";
 
 export interface OrganisationCountryView {
   countryid: string;
@@ -25,7 +29,7 @@ export interface OrganisationCountryView {
 export type OrganisationView = Omit<
   organisationsAttributes,
   "organisationstatus" | "uitheme" | "isdeleted"
-> & {
+> & ResolvedLabels & {
   organisationstatus: boolean;
   uitheme: string;
   isdeleted: boolean;
@@ -79,6 +83,23 @@ export const pickBranding = (raw: unknown): OrganisationBranding | null | undefi
     out.tilecolour = source.tilecolour;
   }
   return out;
+};
+
+/**
+ * The branding to store when an update sends `branding` (the logo, display name and tile colour): those three keys as sent,
+ * and the tier-label keys (`labelPreset`, `labels`, `hideSingleItemTiers`) exactly as they are stored, because the labels
+ * change only through `PUT /organisation/labels/:organisationid`. `null` clears the three branding keys and keeps the labels.
+ * Null when nothing is left.
+ */
+export const brandingKeepingLabels = (stored: unknown, branding: OrganisationBranding | null): Record<string, unknown> | null => {
+  const kept: Record<string, unknown> = {};
+  if (typeof stored === "object" && stored !== null && !Array.isArray(stored)) {
+    for (const key of LABEL_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(stored, key)) kept[key] = (stored as Record<string, unknown>)[key];
+    }
+  }
+  const merged = { ...(branding ?? {}), ...kept };
+  return Object.keys(merged).length === 0 ? null : merged;
 };
 
 export interface NewOrganisation {
@@ -432,7 +453,7 @@ export class OrganisationBusiness {
       }
       const branding = pickBranding(changes.brandingconfig);
       if (branding !== undefined) {
-        row.brandingconfig = branding;
+        row.brandingconfig = brandingKeepingLabels(row.brandingconfig, branding);
         fields.push("brandingconfig");
       }
       if (changes.organisationstatus !== undefined) {
@@ -483,6 +504,39 @@ export class OrganisationBusiness {
           { transaction: tnx },
         );
       }
+      await tnx.commit();
+    } catch (error) {
+      await rollbackQuietly(tnx);
+      throw error;
+    }
+    return this.getorganisationbyid(organisationid);
+  };
+
+  /**
+   * Sets the organisation's tier labels inside its `brandingconfig` (the preset, its own labels, the hide switch) and leaves
+   * every other key there (logo, display name, tile colour) as it was. The labels a request sends replace the own labels AS A
+   * SET and each tier WHOLE. Another organisation's row and a missing one are the same 404; a platform user who is not acting
+   * as an organisation may name any live organisation. Nothing is pushed: no learner reads these labels yet.
+   */
+  updateLabels = async (organisationid: string, changes: LabelChanges, user: LmsUserToken, org: OrgContext): Promise<OrganisationView> => {
+    const scope = scopeOf(org);
+    if (scope.kind === "organisation" && scope.organisationid !== organisationid) {
+      throw notFound();
+    }
+    const tnx = await dbinstance.getdbinstance().transaction();
+    try {
+      const row = await organisations.findOne({
+        where: { organisationid, isdeleted: false },
+        transaction: tnx,
+        lock: Transaction.LOCK.UPDATE,
+      });
+      if (!row) {
+        throw notFound();
+      }
+      row.brandingconfig = applyLabelChanges(row.brandingconfig, changes);
+      row.updated_at = new Date();
+      row.updated_by = user.lmsuserid;
+      await row.save({ fields: ["brandingconfig", "updated_at", "updated_by"], transaction: tnx });
       await tnx.commit();
     } catch (error) {
       await rollbackQuietly(tnx);
@@ -642,6 +696,7 @@ export class OrganisationBusiness {
     const plain = row.get({ plain: true }) as Omit<OrganisationView, "countries">;
     return {
       ...plain,
+      ...resolveTierLabels(plain.brandingconfig),
       countries: linked,
       // the list selects no `settingsconfig`: the flag is only given where the column was read
       ...(plain.settingsconfig !== undefined ? { requireLessonQuizPass: quizPassOf(plain.settingsconfig) } : {}),

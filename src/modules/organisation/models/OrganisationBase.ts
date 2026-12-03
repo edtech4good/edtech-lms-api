@@ -29,6 +29,10 @@ export class OrganisationBase {
   uitheme: string;
   @ApiProperty({ required: false, nullable: true, type: Object })
   brandingconfig?: object | null;
+  @ApiProperty({ type: Object, description: "The four tier labels as a client shows them (curriculum, grade, level, lesson), from the stored label keys of `brandingconfig`. Written only by PUT /organisation/labels/:organisationid." })
+  labelsresolved?: object;
+  @ApiProperty({ description: "A client skips a tier in navigation when it holds a single item." })
+  hideSingleItemTiers?: boolean;
   @ApiProperty({ required: false, nullable: true, type: Object, description: "Read-only through this API." })
   settingsconfig?: object | null;
   @ApiProperty()

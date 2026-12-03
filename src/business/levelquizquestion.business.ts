@@ -4,6 +4,7 @@ import { LevelQuizQuestionBase } from 'src/modules/level/models/LevelQuizQuestio
 import { v4 as uuidv4 } from 'uuid';
 import { lessons, levelquizquestions, levelquizquestionsAttributes, levels, questions } from '../models/data-models/init-models';
 import { OrgContext } from 'src/decorators/org.decorator';
+import { touchRow } from './touch-content';
 import { andScope, findOwnedLevel, findOwnedLevelQuizQuestion } from './content-scope';
 import { LevelBusiness } from './level.business';
 
@@ -27,6 +28,7 @@ export class LevelQuizQuestionBusiness {
         levelquizquestion.levelquizquestionid = uuidv4();
         levelquizquestion.levelquizquestionstatus = true;
         const created = await levelquizquestions.create(levelquizquestion);
+        await touchRow(levels, { levelid: created.levelid });
         await this.recomputeLevelPoints(created.levelid);
         return created;
     };
@@ -151,6 +153,7 @@ export class LevelQuizQuestionBusiness {
         const tempdt = await this.getLevelQuizQuestionid(levelquizquestionid);
         if (tempdt) {
             await tempdt.destroy();
+            await touchRow(levels, { levelid: tempdt.levelid });
             await this.recomputeLevelPoints(tempdt.levelid);
             return true;
         } else {
@@ -163,6 +166,7 @@ export class LevelQuizQuestionBusiness {
         if (tempdt) {
             tempdt.levelquizquestionstatus = true;
             await tempdt.save({ fields: ['levelquizquestionstatus'] });
+            await touchRow(levels, { levelid: tempdt.levelid });
             await this.recomputeLevelPoints(tempdt.levelid);
             return true;
         } else {
@@ -176,6 +180,7 @@ export class LevelQuizQuestionBusiness {
         if (tempdt) {
             tempdt.levelquizquestionorder = levelquizquestionorder;
             await tempdt.save({ fields: ['levelquizquestionorder'] });
+            await touchRow(levels, { levelid: tempdt.levelid });
             return true;
         } else {
             return false;
@@ -187,6 +192,7 @@ export class LevelQuizQuestionBusiness {
         if (tempdt) {
             tempdt.levelquizquestionstatus = false;
             await tempdt.save({ fields: ['levelquizquestionstatus'] });
+            await touchRow(levels, { levelid: tempdt.levelid });
             await this.recomputeLevelPoints(tempdt.levelid);
             return true;
         } else {
@@ -223,6 +229,7 @@ export class LevelQuizQuestionBusiness {
         if (tempdt) {
             tempdt.lessonid = lessonid;
             await tempdt.save({ fields: ['lessonid'] });
+            await touchRow(levels, { levelid: tempdt.levelid });
             return true;
         } else {
             return false;

@@ -108,17 +108,20 @@ const tierLabel = joi.object({
  * clears a preset or the school's own labels. The list of tiers is closed. The labels sent replace the school's own
  * labels as a set and each tier whole (deliberate: the admin sends the full set).
  */
+/** The body of a tier-labels update, for a school and for an organisation (the same rules). */
+export const labelChangesBody = joi
+  .object()
+  .keys({
+    labelPreset: joi.string().valid(...LABEL_PRESET_NAMES).allow(null),
+    labels: joi.object({ curriculum: tierLabel, grade: tierLabel, level: tierLabel, lesson: tierLabel }).allow(null),
+    hideSingleItemTiers: joi.boolean().strict(),
+  })
+  .min(1)
+  .messages({ "object.min": "needs at least one of labelPreset, labels or hideSingleItemTiers." });
+
 export const updateschoollabels: RequestValidator = {
   params: joi.object().keys({
     schoolid: joi.string().required().uuid().label("School ID"),
   }),
-  body: joi
-    .object()
-    .keys({
-      labelPreset: joi.string().valid(...LABEL_PRESET_NAMES).allow(null),
-      labels: joi.object({ curriculum: tierLabel, grade: tierLabel, level: tierLabel, lesson: tierLabel }).allow(null),
-      hideSingleItemTiers: joi.boolean().strict(),
-    })
-    .min(1)
-    .messages({ "object.min": "needs at least one of labelPreset, labels or hideSingleItemTiers." }),
+  body: labelChangesBody,
 };

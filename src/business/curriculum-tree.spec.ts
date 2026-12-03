@@ -95,7 +95,7 @@ const previousTree = async (org: OrgContext, only?: string) => {
     .filter((x) => only === undefined || x.curriculumid === only)
     .map((curriculum) => {
       const tempc: any = { ...curriculum.toJSON() };
-      tempc.grades = gs
+      tempc.grades = orderBy(gs
         .filter((x) => x.curriculumid === curriculum.curriculumid)
         .map((grade) => {
           const tempg: any = { ...grade.toJSON() };
@@ -119,27 +119,27 @@ const previousTree = async (org: OrgContext, only?: string) => {
             "levelorder",
           );
           return tempg;
-        });
+        }), "gradeorder");
       return tempc;
     });
 };
 
-/** A tree without the keys this change adds (the counts, and the publication state). */
+/** A tree without the keys later changes add (the counts, the publication state, the node states, the level quiz and the labels). The grades are in their order column in the reference below. */
 const withoutCounts = (nodes: any[]): any[] =>
   nodes.map((c) => {
-    const { childcount, enrolmentcount, publishedat, publicationstatus, changedsincepublish, ...curriculum } = c;
+    const { childcount, enrolmentcount, publishedat, publicationstatus, changedsincepublish, state, labels, ...curriculum } = c;
     return {
       ...curriculum,
       grades: c.grades.map((g: any) => {
-        const { childcount: gc, ...grade } = g;
+        const { childcount: gc, state: gs, ...grade } = g;
         return {
           ...grade,
           levels: g.levels.map((v: any) => {
-            const { childcount: vc, ...level } = v;
+            const { childcount: vc, state: vs, levelquiz, ...level } = v;
             return {
               ...level,
               lessons: v.lessons.map((l: any) => {
-                const { childcount: lc, ...lesson } = l;
+                const { childcount: lc, state: ls, ...lesson } = l;
                 return lesson;
               }),
             };
@@ -200,10 +200,10 @@ describe("the curriculum tree", () => {
                 level: "Level B",
                 childcount: 2,
                 lessons: [
-                  { lesson: "Lesson 2", childcount: { learnings: 0, practices: 0, quizzes: 0 } },
-                  { lesson: "Lesson 1", childcount: { learnings: 2, practices: 1, quizzes: 3 } },
+                  { lesson: "Lesson 2", childcount: { learnings: 0, practices: 0, quizzes: 0, plans: 0, practicequestions: 0, quizquestions: 0 } },
+                  { lesson: "Lesson 1", childcount: { learnings: 2, practices: 1, quizzes: 3, plans: 0, practicequestions: 0, quizquestions: 0 } },
                   // a deleted lesson is still listed, as it always was; it holds nothing
-                  { lesson: "Lesson gone", childcount: { learnings: 0, practices: 0, quizzes: 0 } },
+                  { lesson: "Lesson gone", childcount: { learnings: 0, practices: 0, quizzes: 0, plans: 0, practicequestions: 0, quizquestions: 0 } },
                 ],
               },
               // the deleted level stays in the list, as it always did, and holds nothing
@@ -229,7 +229,7 @@ describe("the curriculum tree", () => {
     expect(countsOf([theirs])[0].grades[0]).toEqual({
       grade: "Their grade",
       childcount: 1,
-      levels: [{ level: "Their level", childcount: 1, lessons: [{ lesson: "Their lesson", childcount: { learnings: 1, practices: 1, quizzes: 1 } }] }],
+      levels: [{ level: "Their level", childcount: 1, lessons: [{ lesson: "Their lesson", childcount: { learnings: 1, practices: 1, quizzes: 1, plans: 0, practicequestions: 0, quizquestions: 0 } }] }],
     });
   });
 
@@ -255,7 +255,7 @@ describe("the curriculum tree", () => {
 
   it("counts in a fixed number of queries however many nodes there are", async () => {
     const calls = () => ({
-      learnings: (lessonlearnings.count as unknown as jest.Mock).mock.calls.length,
+      learnings: (lessonlearnings.findAll as unknown as jest.Mock).mock.calls.length,
       learners: (students.count as unknown as jest.Mock).mock.calls.length,
       grades: (grades.findAll as unknown as jest.Mock).mock.calls.length,
       levels: (levels.findAll as unknown as jest.Mock).mock.calls.length,

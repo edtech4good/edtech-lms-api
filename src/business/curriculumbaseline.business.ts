@@ -1,6 +1,7 @@
 import { Op, WhereOptions } from "sequelize";
 import { v4 as uuidv4 } from "uuid";
 import {
+  curriculums,
   curriculumbaseline,
   curriculumbaselineAttributes,
   schools,
@@ -16,6 +17,7 @@ import { IStudentBaselineResult } from "src/modules/curriculumbaseline/models/St
 import { OrgContext } from "src/decorators/org.decorator";
 import { andScope } from "./content-scope";
 import { andSchoolScope } from "./school-scope";
+import { touchRow } from "./touch-content";
 
 /**
  * Built with the caller's context, every read and write here is limited to the baselines in scope (a baseline of
@@ -126,6 +128,7 @@ export class CurriculumBaseLineBusiness {
   ) => {
     const tempCurriculumbaseline = await this.getCurriculumBaseLineByID(curriculumbaseline.curriculumbaselineid)
     if(tempCurriculumbaseline){
+      const previousCurriculumid = tempCurriculumbaseline.curriculumid;
       tempCurriculumbaseline.curriculumid = curriculumbaseline.curriculumid;
       tempCurriculumbaseline.baselineid = curriculumbaseline.baselineid;
       tempCurriculumbaseline.baselinename = curriculumbaseline.baselinename;
@@ -138,6 +141,10 @@ export class CurriculumBaseLineBusiness {
       await tempCurriculumbaseline.save({
         fields: ["curriculumid", "baselineid", "baselinename", "baselinetype", "startdate", "enddate", "schoolid", "updated_at", "updated_by"]
       })
+      if (previousCurriculumid !== tempCurriculumbaseline.curriculumid) {
+        // the curriculum it left has lost a baseline that no edit time of its own shows (the curriculum tree reads "changed since the publication" from edit times)
+        await touchRow(curriculums, { curriculumid: previousCurriculumid }, undefined, user.lmsuserid);
+      }
       return tempCurriculumbaseline;
     }
     return null;
@@ -148,8 +155,9 @@ export class CurriculumBaseLineBusiness {
     const tempCurriculumbaseline = await this.getCurriculumBaseLineByID(curriculumbaselineid);
     if(tempCurriculumbaseline){
       tempCurriculumbaseline.baselinestatus = true;
+      tempCurriculumbaseline.updated_at = new Date();
       await tempCurriculumbaseline.save({ 
-        fields: ["baselinestatus"]
+        fields: ["baselinestatus", "updated_at"]
       })
       return true;
     }else{
@@ -170,14 +178,16 @@ export class CurriculumBaseLineBusiness {
     const tempCurriculumbaseline = await curriculumbaseline.findOne({ where: await andScope(this.org, "baseline", whereAll) });
     if(tempCurriculumbaseline){
         tempCurriculumbaseline.baselinestatus = false;
-        await tempCurriculumbaseline.save({fields: ["baselinestatus"]});
+        tempCurriculumbaseline.updated_at = new Date();
+        await tempCurriculumbaseline.save({fields: ["baselinestatus", "updated_at"]});
     }
     
     // activate
     const baseline = await this.getCurriculumBaseLineByID(curriculumbaselineid);
     if(baseline){
       baseline.baselinestatus = true;
-      await baseline.save({fields: ["baselinestatus"]});
+      baseline.updated_at = new Date();
+      await baseline.save({fields: ["baselinestatus", "updated_at"]});
     }
     return true;
   }
@@ -186,8 +196,9 @@ export class CurriculumBaseLineBusiness {
     const tempCurriculumbaseline = await this.getCurriculumBaseLineByID(curriculumbaselineid);
     if(tempCurriculumbaseline){
       tempCurriculumbaseline.baselinestatus = false;
+      tempCurriculumbaseline.updated_at = new Date();
       await tempCurriculumbaseline.save({ 
-        fields: ["baselinestatus"]
+        fields: ["baselinestatus", "updated_at"]
       })
       return true;
     }else{

@@ -23,6 +23,7 @@ import { LevelBusiness } from "./level.business";
 import { OrgContext } from "src/decorators/org.decorator";
 import { andScope, findOwnedLesson, findOwnedLevel } from "./content-scope";
 import { ownersOfLevels } from "./row-owner";
+import { touchRow } from "./touch-content";
 
 /**
  * Built with the caller's context, every read and write here is limited to the lessons in scope (a lesson of another
@@ -213,7 +214,11 @@ export class LessonBusiness {
       //await tempdt.reload();
       await this.updatelearningpracticequiz(tempdt.lessonid);
       // a lesson moved to another level leaves the first level's points (the new level's were recomputed above)
-      if (previousLevelid !== tempdt.levelid) await this.updatePoints(undefined, previousLevelid);
+      if (previousLevelid !== tempdt.levelid) {
+        await this.updatePoints(undefined, previousLevelid);
+        // the level it left has lost a lesson that no edit time of its own shows (the curriculum tree reads "changed since the publication" from edit times)
+        await touchRow(levels, { levelid: previousLevelid }, undefined, user?.lmsuserid);
+      }
       return tempdt;
     } else {
       return null;
@@ -238,7 +243,8 @@ export class LessonBusiness {
     const tempdt = await this.getLessonid(lessonid);
     if (tempdt) {
       tempdt.lessonstatus = true;
-      await tempdt.save({ fields: ["lessonstatus"] });
+      tempdt.updated_at = new Date();
+      await tempdt.save({ fields: ["lessonstatus", "updated_at"] });
       // a lesson that is switched on is in its level's points
       await this.updatePoints(undefined, tempdt.levelid);
       return true;
@@ -251,7 +257,8 @@ export class LessonBusiness {
     const tempdt = await this.getLessonid(lessonid);
     if (tempdt) {
       tempdt.lessonstatus = false;
-      await tempdt.save({ fields: ["lessonstatus"] });
+      tempdt.updated_at = new Date();
+      await tempdt.save({ fields: ["lessonstatus", "updated_at"] });
       // a lesson that is switched off is not (a learner reaches none)
       await this.updatePoints(undefined, tempdt.levelid);
       return true;

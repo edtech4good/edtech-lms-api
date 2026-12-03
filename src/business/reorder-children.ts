@@ -71,9 +71,10 @@ export const reorderChildren = async (org: OrgContext | undefined, spec: Reorder
   const transaction = await dbinstance.getdbinstance().transaction();
   try {
     for (const [index, id] of ids.entries()) {
+      // the row's edit time moves with its order, so the curriculum tree sees the change
       await model.update(
-        { [orderColumn]: index + 1 },
-        { where: { [idColumn]: id, [parentColumn]: parentid }, fields: [orderColumn], transaction },
+        { [orderColumn]: index + 1, updated_at: new Date() },
+        { where: { [idColumn]: id, [parentColumn]: parentid }, fields: [orderColumn, "updated_at"], transaction },
       );
     }
     await transaction.commit();
