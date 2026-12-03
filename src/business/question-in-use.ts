@@ -31,7 +31,7 @@ import { ownedIds } from "./content-scope";
  * Call it BEFORE anything is written.
  */
 
-type Place = { key: string; label: string; curriculumid: string };
+type Place = { label: string; curriculumid: string };
 
 const MAX_NAMED = 3;
 const ids = (rows: Array<Record<string, unknown>>, column: string): string[] => [...new Set(rows.map((r) => r[column] as string).filter(Boolean))];
@@ -71,16 +71,10 @@ const liveLessons = async (lessonids: string[]): Promise<Map<string, { name: str
   return out;
 };
 
-/** Every place that uses the question, once per container (the same question twice in one quiz is one place). */
+/** Every place that uses the question, once per container: the ids are de-duplicated before each container is read, so the same question twice in one quiz is one place. */
 export const placesUsingQuestion = async (questionid: string): Promise<Place[]> => {
   const places: Place[] = [];
-  const seen = new Set<string>();
-  const add = (place: Place) => {
-    if (!seen.has(place.key)) {
-      seen.add(place.key);
-      places.push(place);
-    }
-  };
+  const add = (place: Place) => places.push(place);
 
   const practiceLinks = await lessonpracticequestions.findAll({ where: { questionid, lessonpracticequestionstatus: true }, attributes: ["lessonpracticeid"] });
   if (practiceLinks.length > 0) {
@@ -88,7 +82,7 @@ export const placesUsingQuestion = async (questionid: string): Promise<Place[]> 
     const live = await liveLessons(ids(practices as never, "lessonid"));
     for (const practice of practices) {
       const lesson = live.get(practice.lessonid);
-      if (lesson) add({ key: `practice:${practice.lessonpracticeid}`, label: `the practice of ${lesson.name}`, curriculumid: lesson.curriculumid });
+      if (lesson) add({ label: `the practice of ${lesson.name}`, curriculumid: lesson.curriculumid });
     }
   }
 
@@ -98,7 +92,7 @@ export const placesUsingQuestion = async (questionid: string): Promise<Place[]> 
     const live = await liveLessons(ids(quizzes as never, "lessonid"));
     for (const quiz of quizzes) {
       const lesson = live.get(quiz.lessonid);
-      if (lesson) add({ key: `quiz:${quiz.lessonquizid}`, label: `the quiz of ${lesson.name}`, curriculumid: lesson.curriculumid });
+      if (lesson) add({ label: `the quiz of ${lesson.name}`, curriculumid: lesson.curriculumid });
     }
   }
 
@@ -107,7 +101,7 @@ export const placesUsingQuestion = async (questionid: string): Promise<Place[]> 
     const live = await liveLevels(ids(levelLinks as never, "levelid"));
     for (const levelid of ids(levelLinks as never, "levelid")) {
       const level = live.get(levelid);
-      if (level) add({ key: `levelquiz:${levelid}`, label: `the quiz of ${level.name}`, curriculumid: level.curriculumid });
+      if (level) add({ label: `the quiz of ${level.name}`, curriculumid: level.curriculumid });
     }
   }
 
@@ -117,7 +111,7 @@ export const placesUsingQuestion = async (questionid: string): Promise<Place[]> 
     const live = await liveCurriculums(ids(baselines as never, "curriculumid"));
     for (const baseline of baselines) {
       const name = live.get(baseline.curriculumid);
-      if (name !== undefined) add({ key: `baseline:${baseline.curriculumbaselineid}`, label: `the baseline of ${name}`, curriculumid: baseline.curriculumid });
+      if (name !== undefined) add({ label: `the baseline of ${name}`, curriculumid: baseline.curriculumid });
     }
   }
   return places;

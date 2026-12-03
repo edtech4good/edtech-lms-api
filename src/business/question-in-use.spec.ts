@@ -198,6 +198,13 @@ describe.each(Object.keys(routes) as Array<keyof typeof routes>)("%s a library q
     expect(await refusal(act())).toEqual([{ field: "questionid", message: msg(LABEL.quiz) }]);
   });
 
+  it("names a module once when the question is twice in the same module quiz", async () => {
+    build();
+    link("levelquiz", 1);
+    link("levelquiz", 2);
+    expect(await refusal(act())).toEqual([{ field: "questionid", message: msg(LABEL.levelquiz) }]);
+  });
+
   describe("places outside the caller's organisation", () => {
     /** Organisation 2's curriculum also uses the question (a link that no organisation-1 caller may be told about). */
     const otherOrganisationUses = () => {
