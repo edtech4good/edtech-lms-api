@@ -51,10 +51,10 @@ const addOtherModule = () => {
 const levelAttrs = (over: Record<string, unknown>) => ({ levelid: L1, levelname: "មេរៀនទីមួយ", leveldescription: "", levelorder: 1, gradeid: G1, quiz_points: 50, passing_points: 0, ...over }) as never;
 const lessonAttrs = (over: Record<string, unknown>) => ({ lessonid: S1, lessonname: "មេរៀនរៀនអាន", lessondescription: "", lessonorder: 1, levelid: L1, total_points: 100, passing_points: 0, ...over }) as never;
 
-const paths: Array<{ name: string; base: Base; field: string; act: () => Promise<unknown> }> = [
-  { name: "a level's quiz_points set to 0 (PUT and PATCH both end here)", base: "quiz", field: "quiz_points", act: () => new LevelBusiness().updateLevel(levelAttrs({ quiz_points: 0 }), user) },
-  { name: "a level moved out of the grade", base: "quiz", field: "gradeid", act: () => new LevelBusiness().updateLevel(levelAttrs({ gradeid: G2 }), user) },
-  { name: "a level deleted", base: "quiz", field: "levelid", act: () => new LevelBusiness().deleteLevel(L1, user as never) },
+const paths: Array<{ name: string; base: Base; field: string; editsLevel?: true; act: () => Promise<unknown> }> = [
+  { name: "a level's quiz_points set to 0 (PUT and PATCH both end here)", base: "quiz", editsLevel: true, field: "quiz_points", act: () => new LevelBusiness().updateLevel(levelAttrs({ quiz_points: 0 }), user) },
+  { name: "a level moved out of the grade", base: "quiz", editsLevel: true, field: "gradeid", act: () => new LevelBusiness().updateLevel(levelAttrs({ gradeid: G2 }), user) },
+  { name: "a level deleted", base: "quiz", editsLevel: true, field: "levelid", act: () => new LevelBusiness().deleteLevel(L1, user as never) },
   { name: "a lesson switched off", base: "lesson", field: "lessonid", act: () => new LessonBusiness().deavtivateLesson(S1) },
   { name: "a lesson deleted", base: "lesson", field: "lessonid", act: () => new LessonBusiness().deleteLesson(S1, user as never) },
   { name: "a lesson moved out of its level to another grade (PUT)", base: "lesson", field: "levelid", act: () => new LessonBusiness().updateLesson(lessonAttrs({ levelid: L9 }), user) },
@@ -80,14 +80,6 @@ describe.each(paths)("$name", ({ base, field, act }) => {
     await expect(act()).resolves.not.toBeInstanceOf(Error);
   });
 
-  it("is allowed when its module is deleted, even if the grade's stored total is out of date", async () => {
-    // a deleted module cannot be edited itself, so only the paths inside it are run
-    if (field === "gradeid" || field === "levelid" && base === "quiz" || field === "quiz_points") return;
-    build(base);
-    level(L1).isdeleted = true;
-    await expect(act()).resolves.not.toBeInstanceOf(Error);
-  });
-
   it("is allowed while another module that is on has points", async () => {
     build(base);
     addOtherModule();
@@ -105,6 +97,15 @@ describe.each(paths)("$name", ({ base, field, act }) => {
     build(base);
     grade(G1).points = 0;
     level(L1).points = 0;
+    await expect(act()).resolves.not.toBeInstanceOf(Error);
+  });
+});
+
+// A deleted module cannot itself be edited, so the three paths that edit a level are left out here; every row that runs asserts.
+describe.each(paths.filter((p) => !p.editsLevel))("$name", ({ base, act }) => {
+  it("is allowed when its module is deleted, even if the grade's stored total is out of date", async () => {
+    build(base);
+    level(L1).isdeleted = true;
     await expect(act()).resolves.not.toBeInstanceOf(Error);
   });
 });
