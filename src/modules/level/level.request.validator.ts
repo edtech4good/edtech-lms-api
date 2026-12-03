@@ -1,4 +1,4 @@
-import { patchOf, patchPoints } from "src/validators/patch-body";
+import { patchOf, pointsField } from "src/validators/patch-body";
 import { reorderList } from "src/validators/reorder-list";
 import joi, { SchemaMap } from 'joi';
 import { IPaging } from 'src/models/IPaging';
@@ -13,8 +13,8 @@ export const createlevel: RequestValidator = ({
     levelorder: joi.number().integer().required().min(0).label("Level order"),
     gradeid: joi.string().required().uuid().label("Grade ID"),
     // optional: a create without it uses 100, an update without it keeps the stored value
-    quiz_points: joi.number().strict().integer().min(0).max(100000).label('Lesson Level-Quiz Points'),
-    passing_points: joi.number().strict().integer().min(0).max(100000).label('Lesson Level Passing Points'),
+    quiz_points: pointsField('Lesson Level-Quiz Points'),
+    passing_points: pointsField('Lesson Level Passing Points'),
   }),
 });
 
@@ -25,8 +25,8 @@ export const updatelevel: RequestValidator = ({
     levelorder: joi.number().integer().required().min(0).label("Level order"),
     gradeid: joi.string().required().uuid().label("Grade ID"),
     // optional: a create without it uses 100, an update without it keeps the stored value
-    quiz_points: joi.number().strict().integer().min(0).max(100000).label('Lesson Level-Quiz Points'),
-    passing_points: joi.number().strict().integer().min(0).max(100000).label('Lesson Level Passing Points'),
+    quiz_points: pointsField('Lesson Level-Quiz Points'),
+    passing_points: pointsField('Lesson Level Passing Points'),
   }),
   params: joi.object().keys({
     levelid: joi.string().required().uuid().label('Level ID'),
@@ -59,8 +59,5 @@ export const showalllevel: RequestValidator = ({
 });
 export const reorderlevel: RequestValidator = reorderList("gradeid", "Grade ID", "levelids", "Level IDs");
 
-/** A partial edit: the `PUT`'s rules for the name and the description; the quiz points and the pass mark are whole numbers from 0 to 100000 (stricter than the `PUT`'s own rules). Not the grade, not the order. */
-export const patchlevel: RequestValidator = patchOf(updatelevel, ["levelname", "leveldescription", "quiz_points", "passing_points"], {
-  quiz_points: patchPoints("Lesson Level-Quiz Points"),
-  passing_points: patchPoints("Lesson Level Passing Points"),
-});
+/** A partial edit: the `PUT`'s rules for the name and the description; the quiz points and the pass mark are whole numbers from 0 to 100000  (the one bound, `pointsField`, is the `PUT`'s own). Not the grade, not the order. */
+export const patchlevel: RequestValidator = patchOf(updatelevel, ["levelname", "leveldescription", "quiz_points", "passing_points"]);

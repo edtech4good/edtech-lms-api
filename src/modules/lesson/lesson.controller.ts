@@ -49,7 +49,7 @@ import {
   deletelesson,
   showalllesson,
   showlesson,
-  updatelesson, reorderlesson, patchlesson, passMarkWithinTotal
+  updatelesson, reorderlesson, patchlesson
 } from "./lesson.request.validator";
 import { LessonBase, LessonCreateResponse } from "./models/LessonBase";
 import {
@@ -394,7 +394,7 @@ export class LessonController {
   @UseInterceptors(
     new RejectPrototypeKeysInterceptor(),
     new SchemaValidationInterceptor(patchlesson),
-    new PatchMergeInterceptor("lesson", "lessonid", ["lessonname", "lessondescription", "lessonorder", "levelid", "total_points", "passing_points"], passMarkWithinTotal),
+    new PatchMergeInterceptor("lesson", "lessonid", ["lessonname", "lessondescription", "lessonorder", "levelid", "total_points", "passing_points"]),
     new BusinessValidationInterceptor([DeleteLesson, EditLesson])
   )
   @RequirePermissions(Permission.UPDATE_LESSON)

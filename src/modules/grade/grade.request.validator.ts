@@ -1,4 +1,4 @@
-import { patchOf, patchPoints } from "src/validators/patch-body";
+import { patchOf, pointsField } from "src/validators/patch-body";
 import joi, { SchemaMap } from 'joi';
 import { IPaging } from 'src/models/IPaging';
 import { emptyString } from 'src/validators/custom.validator';
@@ -66,5 +66,5 @@ export { reordergrade };
 
 /** A partial edit: the `PUT`'s rules for the name and the description; the pass mark is a whole number from 0 to 100000 (the `PUT`'s own rule for it is looser). Not the curriculum, not the order. */
 export const patchgrade: RequestValidator = patchOf(updategrade, ["gradename", "gradedescription", "passing_points"], {
-  passing_points: patchPoints("Lesson Grade Passing Points"),
+  passing_points: pointsField("Lesson Grade Passing Points"),
 });

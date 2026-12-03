@@ -2,10 +2,10 @@ import joi, { ObjectSchema } from "joi";
 import { RequestValidator } from "../models/RequestValidator";
 
 /**
- * The bound of a points field in a partial edit: a whole number from 0 to 100000. (The `PUT` of a lesson and of a level
- * fixes the points it writes, so its own rule for these fields never applied to what is stored; a partial edit stores them.)
+ * The one bound of a points field, in every create, `PUT` and partial edit that takes one: a whole number from 0 to 100000,
+ * and a number, never a numeric string (strict, so a string cannot slip past a rule over the combined values).
  */
-export const patchPoints = (label: string): joi.NumberSchema => joi.number().integer().min(0).max(100000).label(label);
+export const pointsField = (label: string): joi.NumberSchema => joi.number().strict().integer().min(0).max(100000).label(label);
 
 /**
  * The request shape of a partial edit: the path of the row's own `PUT`, and a body that is any non-empty subset of the

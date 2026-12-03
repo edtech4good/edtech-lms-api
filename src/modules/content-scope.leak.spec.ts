@@ -1238,6 +1238,11 @@ describe("content is confined to the caller's organisation", () => {
         expect((await refuses(who, "patch", url(TX.grade), { passing_points: bad })).status).toBe(400);
       }
     });
+    it.each(IN_X)("%s: a points field sent as a numeric string is 400, nothing written", async (who) => {
+      for (const bad of [{ passing_points: "5" }]) {
+        expect((await refuses(who, "patch", url(TX.grade), bad)).status).toBe(400);
+      }
+    });
     it.each(IN_X)("%s: passing_points of 0 and of 100000 are taken, and stored", async (who) => {
       for (const ok of [0, 100000]) {
         expect((await send(who, "patch", url(TX.grade), { passing_points: ok })).status).toBe(200);
@@ -1529,6 +1534,11 @@ describe("content is confined to the caller's organisation", () => {
         expect((await refuses(who, "patch", url(TX.level), { passing_points: bad })).status).toBe(400);
       }
     });
+    it.each(IN_X)("%s: a points field sent as a numeric string is 400, nothing written", async (who) => {
+      for (const bad of [{ quiz_points: "25" }, { passing_points: "5" }]) {
+        expect((await refuses(who, "patch", url(TX.level), bad)).status).toBe(400);
+      }
+    });
     it.each(IN_X)("%s: passing_points of 0 and of 100000 are taken, and stored", async (who) => {
       for (const ok of [0, 100000]) {
         expect((await send(who, "patch", url(TX.level), { passing_points: ok })).status).toBe(200);
@@ -1610,7 +1620,8 @@ describe("content is confined to the caller's organisation", () => {
       expect(row().points).toBe(240);
       expect((await send(who, "patch", url(TX.level), { quiz_points: 60 })).status).toBe(200);
       expect(row()).toMatchObject({ quiz_points: 60, passing_points: 3, points: 260, levelname: "ឈ្មោះថ្មី" });
-      expect(stored("grades", "gradeid", TX.grade).points).toBe(260);
+      // the grade is worth its switched-on levels: this one (260) and the second level (50)
+      expect(stored("grades", "gradeid", TX.grade).points).toBe(310);
     });
     it("a platform user not acting: any level, an unowned one too", async () => {
       expect((await send(NOT_ACTING, "patch", url(TY.level), { levelname: "ឈ្មោះថ្មី" })).status).toBe(200);
@@ -2451,6 +2462,11 @@ describe("content is confined to the caller's organisation", () => {
     it.each(IN_X)("%s: passing_points of -5, 2.5 and 100001 are 400, nothing written", async (who) => {
       for (const bad of [-5, 2.5, 100001]) {
         expect((await refuses(who, "patch", url(TX.lesson), { passing_points: bad })).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: a points field sent as a numeric string is 400, nothing written (also one that stays within the stored total)", async (who) => {
+      for (const bad of [{ total_points: "50" }, { passing_points: "20" }, { passing_points: "99" }, { total_points: "50", passing_points: "20" }]) {
+        expect((await refuses(who, "patch", url(TX.lesson), bad)).status).toBe(400);
       }
     });
     it.each(IN_X)("%s: passing_points of 0, and of 100000 with a total of 100000, are taken, and stored", async (who) => {
