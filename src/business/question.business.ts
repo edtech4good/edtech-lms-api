@@ -25,6 +25,7 @@ import { OrgContext } from "src/decorators/org.decorator";
 import { ApiError } from "src/models/ApiError";
 import { ErrorCode } from "src/models/enums/errorcode.enum";
 import { andScope, findOwnedQuestion } from "./content-scope";
+import { assertQuestionNotInUse } from "./question-in-use";
 import { andOrganisation, extractOrganisationFilter } from "./row-owner";
 
 /**
@@ -184,6 +185,7 @@ export class QuestionBusiness {
   deletequestion = async (questionid: string, user: LmsUserToken) => {
     const tempdt = await this.getquestionbyid(questionid);
     if (tempdt) {
+      await assertQuestionNotInUse(this.org, questionid);
       tempdt.isdeleted = true;
       tempdt.lastupdated = new Date();
       tempdt.deleted_at = new Date();
@@ -208,6 +210,8 @@ export class QuestionBusiness {
   deactivatequestion = async (questionid: string) => {
     const tempdt = await this.getquestionbyid(questionid);
     if (tempdt) {
+      // a question that is already off stays allowed: nothing would change for a learner
+      if (tempdt.questionstatus) await assertQuestionNotInUse(this.org, questionid);
       tempdt.questionstatus = false;
       tempdt.lastupdated = new Date();
       await tempdt.save({ fields: ["questionstatus", "lastupdated"] });
