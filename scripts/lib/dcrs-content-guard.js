@@ -62,7 +62,22 @@ async function rowsIn(conn, table, column, ids, columns) {
 
 const unique = (list) => [...new Set(list)];
 
-/** The module's latest edit time as a Date, or null when nothing in it holds a time. Read-only. */
+/** Thrown when the database has no `contenttranslations` table (the migration has not run). `code` is "NO_TRANSLATIONS_TABLE". */
+class TranslationsTableMissing extends Error {
+  constructor() {
+    super("this database has no contenttranslations table; run the migrations first");
+    this.code = "NO_TRANSLATIONS_TABLE";
+  }
+}
+
+/** True for MySQL's "no such table" error that names `contenttranslations` (and no other table). */
+const isTranslationsTableMissing = (err) =>
+  Boolean(err) && err.code === "ER_NO_SUCH_TABLE" && /Table '(?:[^']*\.)?contenttranslations' doesn't exist/.test(String(err.message));
+
+/**
+ * The module's latest edit time as a Date, or null when nothing in it holds a time. Read-only.
+ * Throws TranslationsTableMissing when the translations statement finds no `contenttranslations` table; every other error is thrown as it is.
+ */
 async function latestEditTime(conn, levelid) {
   let latest = 0;
   const take = (rows) => {
@@ -114,10 +129,16 @@ async function latestEditTime(conn, levelid) {
   for (const [tablename, ids] of translated) {
     for (let i = 0; i < ids.length; i += CHUNK) {
       const part = ids.slice(i, i + CHUNK);
-      const [rows] = await conn.execute(
-        `SELECT ${utcMs("lastupdated")} FROM \`contenttranslations\` WHERE \`tablename\` = ? AND \`rowid\` IN (${part.map(() => "?").join(", ")})`,
-        [tablename, ...part],
-      );
+      let rows;
+      try {
+        [rows] = await conn.execute(
+          `SELECT ${utcMs("lastupdated")} FROM \`contenttranslations\` WHERE \`tablename\` = ? AND \`rowid\` IN (${part.map(() => "?").join(", ")})`,
+          [tablename, ...part],
+        );
+      } catch (err) {
+        if (isTranslationsTableMissing(err)) throw new TranslationsTableMissing();
+        throw err;
+      }
       take(rows);
     }
   }
@@ -151,7 +172,7 @@ async function assertMarkerTable(conn) {
 /**
  * Looks at each module (`{ levelid, name }`) the run would write. Read-only. Returns `{ edited, legacy, fresh }`:
  * `edited` is `[{ levelid, name, editedAt, importedAt }]` (refuse the run), `legacy` modules that exist with no marker, `fresh` modules with no level yet.
- * Throws MarkerTableMissing when the marker table is missing.
+ * Throws MarkerTableMissing when the marker table is missing, and TranslationsTableMissing when a module's translations are read and that table is missing.
  */
 async function checkModules(conn, modules) {
   await assertMarkerTable(conn);
@@ -262,7 +283,7 @@ async function findImportedLevels(conn, { gradeid, levelIdOf, limit = MODULE_SCA
  * The marking script's work, for modules loaded before markers existed: records a marker from each module's current latest edit time.
  * `levelids` names the levels, or `null` for every level the importer could have written that exists and has no marker (`candidates`).
  * It never overwrites a marker: a named level that has one refuses the whole run, and nothing is written. With `dryRun` nothing is written
- * either. Returns `[{ levelid, name, markeredit }]` (the time it recorded, or would record). Throws MarkRefused or MarkerTableMissing.
+ * either. Returns `[{ levelid, name, markeredit }]` (the time it recorded, or would record). Throws MarkRefused, MarkerTableMissing or TranslationsTableMissing.
  */
 async function markModules(conn, { levelids, candidates = [], dryRun = false, now = new Date() }) {
   await assertMarkerTable(conn);
@@ -309,6 +330,7 @@ module.exports = {
   markerHook,
   assertMarkerTable,
   MarkerTableMissing,
+  TranslationsTableMissing,
   markModules,
   MarkRefused,
   MODULE_SCAN_LIMIT,

@@ -24,7 +24,7 @@ const dotenv = require("dotenv");
 dotenv.config({ path: path.join(__dirname, "..", ".env") });
 
 const mysql = require("mysql2/promise");
-const { markModules, MarkRefused, MarkerTableMissing, findImportedLevels } = require("./lib/dcrs-content-guard");
+const { markModules, MarkRefused, MarkerTableMissing, TranslationsTableMissing, findImportedLevels } = require("./lib/dcrs-content-guard");
 const { slotsOf } = require("./lib/dcrs-content-plan");
 
 function parseArgs(argv) {
@@ -87,6 +87,10 @@ async function run({ argv, env = process.env, connect = (cfg) => mysql.createCon
     }
     if (err instanceof MarkerTableMissing) {
       error("Refusing to run: this database has no contentimports table; run the migrations first. Nothing was marked.");
+      return 1;
+    }
+    if (err instanceof TranslationsTableMissing) {
+      error("Refusing to run: this database has no contenttranslations table; run the migrations first. Nothing was marked.");
       return 1;
     }
     throw err;
