@@ -74,6 +74,20 @@ describe.each(paths)("$name", ({ base, field, act }) => {
     expect(db.snapshot()).toEqual(before);
   });
 
+  it("is allowed when its module is switched off, even if the grade's stored total is out of date", async () => {
+    build(base);
+    level(L1).levelstatus = false;
+    await expect(act()).resolves.not.toBeInstanceOf(Error);
+  });
+
+  it("is allowed when its module is deleted, even if the grade's stored total is out of date", async () => {
+    // a deleted module cannot be edited itself, so only the paths inside it are run
+    if (field === "gradeid" || field === "levelid" && base === "quiz" || field === "quiz_points") return;
+    build(base);
+    level(L1).isdeleted = true;
+    await expect(act()).resolves.not.toBeInstanceOf(Error);
+  });
+
   it("is allowed while another module that is on has points", async () => {
     build(base);
     addOtherModule();
@@ -102,6 +116,16 @@ describe("what is not refused", () => {
     await new LessonBusiness().updateLesson(lessonAttrs({ levelid: L2 }), user);
     expect(lesson(S1).levelid).toBe(L2);
     expect(grade(G1).points).toBe(100);
+  });
+
+  it("the last counted lesson moved to a switched-off level of the same grade is refused, nothing written", async () => {
+    build("lesson");
+    db.add("levels", { levelid: L2, gradeid: G1, levelname: "មេរៀនទីពីរ", levelorder: 2, levelstatus: false, isdeleted: false, quiz_points: 0, points: 0 });
+    const before = db.snapshot();
+    const error = (await new LessonBusiness().updateLesson(lessonAttrs({ levelid: L2 }), user).catch((e) => e)) as ValidationException;
+    expect(error).toBeInstanceOf(ValidationException);
+    expect(error.fields).toEqual([{ field: "levelid", message: MESSAGE }]);
+    expect(db.snapshot()).toEqual(before);
   });
 
   it("a lesson that is already off can be deleted: it was not in the points", async () => {

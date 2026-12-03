@@ -79,6 +79,8 @@ export const assertGradeKeepsPoints = async (gradeid: string | undefined, change
   const grade = await grades.findOne({ where: { gradeid } });
   if (!grade || !grade.gradestatus || grade.isdeleted) return;
   if (+(grade.points ?? 0) <= 0) return;
+  // an edit inside a module that is switched off or deleted (the first change is the level written) cannot lower a grade: its points are not in it
+  if (changes[0] && (!changes[0].level.levelstatus || changes[0].level.isdeleted)) return;
   if ((await projectedGradePoints(gradeid, changes)) > 0) return;
   throw new ValidationException([
     {
