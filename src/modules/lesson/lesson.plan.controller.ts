@@ -22,7 +22,7 @@ import { LessonLearningBase } from './models/LessonLearningsResponse';
 import { LessonResponse } from './models/LessonResponse';
 import { LessonPlanBusiness } from 'src/business/lessonplan.business';
 import { LessonPlansCreate } from './models/LessonPlan.model';
-import { createlessonplan, getlessonplan, updatelessonplan, updatestatuslessonplan } from './lesson.plan.request.validator';
+import { createlessonplan, getlessonplan, reorderlessonplan, updatelessonplan, updatestatuslessonplan } from './lesson.plan.request.validator';
 import { LessonPlanBase, LessonPlanResponse, LessonPlansResponse } from './models/LessonPlansResponse';
 import { LessonPlansUpdate } from './models/LessonPlansUpdate';
 import { OrgPolicy } from "src/decorators/orgPolicy.decorator";
@@ -213,6 +213,43 @@ export class LessonPlanController {
     @Org() org: OrgContext
   ): Promise<ResponseBoolean> {
     await new LessonLearningBusiness(org).updateorderLessonLearning(lessonlearningid, lessonlearningorder);
+    return {
+      error: false,
+      data: true,
+    };
+  }
+
+  @OrgPolicy("owned", { enforcedBy: "src/modules/content-scope.leak.spec.ts" })
+  @Put("reorder/:lessonid")
+  @ApiResponse({
+    status: 200,
+    description: "Plans reordered: the order is 1..n in the order given",
+    schema: { $ref: getSchemaPath(ResponseBoolean) },
+  })
+  @ApiResponse({
+    status: 400,
+    description: "The list is not exactly the lesson's plans, once each",
+  })
+  @ApiResponse({
+    status: 404,
+    description: "The lesson or a plan is not found",
+  })
+  @ApiResponse({
+    status: 500,
+    description: "Server error",
+  })
+  @UseInterceptors(new SchemaValidationInterceptor(reorderlessonplan))
+  @RequirePermissions(Permission.UPDATE_LESSONLEARNING)
+  @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: `lessonid`, type: "string", required: true })
+  async reorderplans(
+    @Param("lessonid") lessonid: string,
+    @Body() body: { lessonplanids: string[] },
+    @Org() org: OrgContext,
+  ): Promise<ResponseBoolean> {
+    // the lesson in the path and every id in the list are the caller's, or the 404 an absent one gets; nothing is written otherwise
+    await new LessonPlanBusiness(org).reorderLessonPlans(lessonid, body.lessonplanids);
     return {
       error: false,
       data: true,

@@ -216,9 +216,19 @@ export class LevelBusiness {
       return null;
     }
   };
+  /**
+   * Soft-deletes a level. A level that still holds lessons (switched-off ones too; deleted ones do not count) is refused
+   * with a 400 that names it and counts them, and nothing is written: its lessons are deleted or moved first.
+   */
   deleteLevel = async (levelid: string, user: LmsUserToken) => {
     const tempdt = await this.getLevelid(levelid);
     if (tempdt) {
+      const held = await lessons.count({ where: { levelid: tempdt.levelid, isdeleted: false } });
+      if (held > 0) {
+        throw new ValidationException([
+          { field: "levelid", message: `${tempdt.levelname} still has ${held} ${held === 1 ? "lesson" : "lessons"}. Delete or move ${held === 1 ? "it" : "them"} first.` },
+        ]);
+      }
       tempdt.isdeleted = true;
       tempdt.deleted_at = new Date();
       tempdt.deleted_by = user.lmsuserid;

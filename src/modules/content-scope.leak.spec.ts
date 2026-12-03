@@ -136,7 +136,7 @@ const IN_X: Who[] = ["X's Organisation Admin", "X's Admin", "a platform user act
 const NOT_ACTING: Who = "a platform user not acting";
 
 type Row = Record<string, unknown>;
-type Method = "get" | "post" | "put" | "delete";
+type Method = "get" | "post" | "put" | "patch" | "delete";
 const idsOf = (rows: Row[], key: string) => rows.map((r) => r[key] as string).sort();
 const sorted = (...ids: string[]) => [...ids].sort();
 const withoutReference = (body: Row) => {
@@ -398,6 +398,133 @@ describe("content is confined to the caller's organisation", () => {
       const res = await send(NOT_ACTING, "put", `/curriculum/${TY.curriculum}`, body(TY.subject));
       expect(res.status).toBe(200);
       expect(stored("curriculums", "curriculumid", TY.curriculum).curriculumname).toBe("ឈ្មោះថ្មី");
+    });
+  });
+
+  // ───────────────────────────── partial edits (PATCH) ─────────────────────────────
+  const copyOf = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
+  /** A row without the named columns and the edit stamps: what a partial edit must leave as it was. */
+  const without = (row: Row, ...columns: string[]) => {
+    const rest = { ...row };
+    for (const c of ["updated_at", "updated_by", ...columns]) delete rest[c];
+    return rest;
+  };
+  /** The same letter repeated `n` times, in Khmer (a name rule counts UTF-16 units). */
+  const khmerOf = (n: number) => "ក".repeat(n);
+  const viewerToken = () => bearer({ lmsuserid: "vw", lmsuserroles: [Role.admin], permissions: ["view_curriculum", "view_grade", "view_level", "view_lesson"], organisationid: X, isplatform: false });
+
+  describe("PATCH /curriculum/:curriculumid", () => {
+    const url = (id: string) => `/curriculum/${id}`;
+    const row = () => stored("curriculums", "curriculumid", TX.curriculum);
+    it.each(IN_X)("%s: a key named __proto__ or constructor is 400, nothing written", async (who) => {
+      for (const evil of ['{"curriculumname":"ឈ្មោះថ្មី","__proto__":{"subjectid":9}}', '{"curriculumname":"ឈ្មោះថ្មី","constructor":{"x":1}}']) {
+        expect((await refuses(who, "patch", url(TX.curriculum), JSON.parse(evil))).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: a one-field change is 200, and the fields left out are as they were", async (who) => {
+      const before = copyOf(row());
+      const res = await send(who, "patch", url(TX.curriculum), { curriculumname: "ឈ្មោះថ្មី" });
+      expect(res.status).toBe(200);
+      expect(row().curriculumname).toBe("ឈ្មោះថ្មី");
+      expect(without(row(), "curriculumname")).toEqual(without(before, "curriculumname"));
+      expect(res.body.data).toMatchObject({ curriculumid: TX.curriculum, curriculumname: "ឈ្មោះថ្មី" });
+    });
+    it.each(IN_X)("%s: each of the other fields changes alone", async (who) => {
+      for (const [change, column] of [
+        [{ curriculumdescription: "ពិពណ៌នាថ្មី" }, "curriculumdescription"],
+        [{ curriculumdescription: "" }, "curriculumdescription"],
+        [{ curriculumdescription: null }, "curriculumdescription"],
+        [{ subjectid: TX.subject2 }, "subjectid"],
+        [{ levelrecognition: "award" }, "levelrecognition"],
+        [{ graderecognition: "certificate" }, "graderecognition"],
+        [{ curriculumrecognition: "certificate" }, "curriculumrecognition"],
+      ] as Array<[Row, string]>) {
+        const before = copyOf(row());
+        expect((await send(who, "patch", url(TX.curriculum), change)).status).toBe(200);
+        expect(row()).toMatchObject(change);
+        expect(without(row(), column)).toEqual(without(before, column));
+      }
+    });
+    it.each(IN_X)("%s: an empty body, a key that is not editable here (the parent, the order, anything else) and a value that breaks the field's rule are 400, nothing written", async (who) => {
+      for (const bad of [
+        {},
+        { unknown: 1 },
+        { curriculumname: "ឈ្មោះថ្មី", organisationid: Y },
+        { organisationid: Y },
+        { curriculumstatus: 5 },
+        { curriculumid: TX.curriculum2 },
+        { curriculumname: khmerOf(51) },
+        { curriculumname: "ក" },
+        { curriculumname: "" },
+        { curriculumname: null },
+        { curriculumname: 5 },
+        { levelrecognition: "badge" },
+        { graderecognition: "award" },
+        { countryid: "x" },
+        { subjectid: "not-an-id" },
+      ]) {
+        const res = await refuses(who, "patch", url(TX.curriculum), bad);
+        expect(res.status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: the name limit is 50 units: 50 Khmer letters are taken, 51 are not", async (who) => {
+      expect((await send(who, "patch", url(TX.curriculum), { curriculumname: khmerOf(50) })).status).toBe(200);
+      expect(row().curriculumname).toBe(khmerOf(50));
+      const refused = await refuses(who, "patch", url(TX.curriculum), { curriculumname: khmerOf(51) });
+      expect(refused.status).toBe(400);
+      expect(refused.body.fields.map((f: { field: string }) => f.field)).toEqual(["curriculumname"]);
+    });
+    it.each(IN_X)("%s: a name another curriculum of the same parent holds is refused (409), its own name again is not, and Y's name is free", async (who) => {
+      const taken = stored("curriculums", "curriculumid", TX.curriculum2).curriculumname as string;
+      const refused = await refuses(who, "patch", url(TX.curriculum), { curriculumname: taken });
+      expect(refused.status).toBe(409);
+      expect(refused.body).toMatchObject({ code: "ALREADY_EXISTS", errormessage: "That curriculum already exists." });
+      expect((await send(who, "patch", url(TX.curriculum), { curriculumname: row().curriculumname })).status).toBe(200);
+      expect((await send(who, "patch", url(TX.curriculum), { curriculumname: stored("curriculums", "curriculumid", TY.curriculum).curriculumname })).status).toBe(200);
+    });
+    it.each(IN_X)("%s: Y's and an unowned curriculum answer as an absent one does (404), nothing written", async (who) => {
+      expect(await asAbsent(who, "patch", (id) => r(url(id), { curriculumname: "ឈ្មោះថ្មី" }), TY.curriculum, TU.curriculum)).toBe(404);
+    });
+    it.each(IN_X)("%s: the curriculum in the path is the one checked, whatever else the request names", async (who) => {
+      expect(await asAbsentPath(who, "patch", (id) => r(url(id), { curriculumname: "ឈ្មោះថ្មី" }), "curriculumid", TX.curriculum, TY.curriculum)).toBe(404);
+    });
+    it.each(IN_X)("%s: a curriculum that is deleted answers as an absent one does", async (who) => {
+      row().isdeleted = true;
+      expect(said(await refuses(who, "patch", url(TX.curriculum), { curriculumname: "ឈ្មោះថ្មី" })).status).toBe(404);
+    });
+    it.each(IN_X)("%s: the countries are replaced only when the request names them", async (who) => {
+      const countries = () => db.tables.curriculumcountry.filter((c) => c.curriculumid === TX.curriculum).map((c) => c.curriculumcountryid);
+      const was = countries();
+      expect(was).toHaveLength(1);
+      expect((await send(who, "patch", url(TX.curriculum), { curriculumname: "ឈ្មោះថ្មី" })).status).toBe(200);
+      expect(countries()).toEqual(was);
+      expect((await send(who, "patch", url(TX.curriculum), { countryid: [COUNTRY] })).status).toBe(200);
+      expect(countries()).toHaveLength(1);
+      expect(countries()).not.toEqual(was);
+      expect(row().curriculumname).toBe("ឈ្មោះថ្មី");
+    });
+    it.each(IN_X)("%s: a subject of Y or an unowned one answers as an absent subject does, nothing written", async (who) => {
+      expect(await asAbsent(who, "patch", (id) => r(url(TX.curriculum), { subjectid: id }), TY.subject, TU.subject)).toBe(400);
+    });
+    it("a platform user not acting: any curriculum, an unowned one too", async () => {
+      expect((await send(NOT_ACTING, "patch", url(TY.curriculum), { curriculumname: "ឈ្មោះថ្មី" })).status).toBe(200);
+      expect(stored("curriculums", "curriculumid", TY.curriculum).curriculumname).toBe("ឈ្មោះថ្មី");
+      // an unowned curriculum's name is unique across everything, so it takes another
+      expect((await send(NOT_ACTING, "patch", url(TU.curriculum), { curriculumname: "ឈ្មោះមួយទៀត" })).status).toBe(200);
+      expect(stored("curriculums", "curriculumid", TU.curriculum).curriculumname).toBe("ឈ្មោះមួយទៀត");
+      expect((await refuses(NOT_ACTING, "patch", url(MISSING), { curriculumname: "ឈ្មោះថ្មី" })).status).toBe(404);
+    });
+    it("a staff user who may view but not update is refused (403), nothing written", async () => {
+      const before = db.snapshot();
+      const res = await request(app.getHttpServer()).patch(url(TX.curriculum)).set("Authorization", viewerToken()).set("Connection", "close").send({ curriculumname: "ឈ្មោះថ្មី" });
+      expect(res.status).toBe(403);
+      expect(db.snapshot()).toEqual(before);
+    });
+    it("a school-user token and the server token are refused, nothing written", async () => {
+      for (const who of ["a school-user token", "a server token"] as Who[]) {
+        const res = await refuses(who, "patch", url(TX.curriculum), { curriculumname: "ឈ្មោះថ្មី" });
+        expect([401, 403]).toContain(res.status);
+      }
     });
   });
 
@@ -972,7 +1099,28 @@ describe("content is confined to the caller's organisation", () => {
   });
 
   describe("DELETE /grade/:gradeid", () => {
-    it.each(IN_X)("%s: deletes X's grade", async (who) => {
+    /** Deletes the levels of a grade (soft, as the route does): a grade with none left can be deleted. */
+    const clearLevels = (gradeid: string) => {
+      for (const l of db.tables.levels.filter((x) => x.gradeid === gradeid)) l.isdeleted = true;
+    };
+    it.each(IN_X)("%s: deletes X's grade once it has no levels", async (who) => {
+      clearLevels(TX.grade);
+      expect((await send(who, "delete", `/grade/${TX.grade}`)).status).toBe(200);
+      expect(stored("grades", "gradeid", TX.grade).isdeleted).toBe(true);
+    });
+    it.each(IN_X)("%s: a grade that still has levels is refused (400), naming it and counting them, nothing written", async (who) => {
+      const res = await refuses(who, "delete", `/grade/${TX.grade}`);
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "gradeid", message: "ថ្នាក់ទី១tagx still has 2 levels. Delete or move them first." }]);
+      expect(stored("grades", "gradeid", TX.grade).isdeleted).toBeFalsy();
+    });
+    it.each(IN_X)("%s: a switched-off level counts and a deleted one does not; the singular reads right", async (who) => {
+      stored("levels", "levelid", TX.level2).levelstatus = false;
+      stored("levels", "levelid", TX.level).isdeleted = true;
+      const res = await refuses(who, "delete", `/grade/${TX.grade}`);
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "gradeid", message: "ថ្នាក់ទី១tagx still has 1 level. Delete or move it first." }]);
+      stored("levels", "levelid", TX.level2).isdeleted = true;
       expect((await send(who, "delete", `/grade/${TX.grade}`)).status).toBe(200);
       expect(stored("grades", "gradeid", TX.grade).isdeleted).toBe(true);
     });
@@ -983,6 +1131,7 @@ describe("content is confined to the caller's organisation", () => {
       expect(await asAbsentPath(who, "delete", (id) => r(`/grade/${id}`), "gradeid", TX.grade, TY.grade)).toBe(400);
     });
     it("a platform user not acting: any grade", async () => {
+      clearLevels(TU.grade);
       expect((await send(NOT_ACTING, "delete", `/grade/${TU.grade}`)).status).toBe(200);
       expect(stored("grades", "gradeid", TU.grade).isdeleted).toBe(true);
     });
@@ -1081,6 +1230,116 @@ describe("content is confined to the caller's organisation", () => {
     });
   });
 
+  describe("PATCH /grade/:gradeid", () => {
+    const url = (id: string) => `/grade/${id}`;
+    const row = () => stored("grades", "gradeid", TX.grade);
+    it.each(IN_X)("%s: passing_points of -5, 2.5 and 100001 are 400, nothing written", async (who) => {
+      for (const bad of [-5, 2.5, 100001]) {
+        expect((await refuses(who, "patch", url(TX.grade), { passing_points: bad })).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: a points field sent as a numeric string is 400, nothing written", async (who) => {
+      for (const bad of [{ passing_points: "5" }]) {
+        expect((await refuses(who, "patch", url(TX.grade), bad)).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: passing_points of 0 and of 100000 are taken, and stored", async (who) => {
+      for (const ok of [0, 100000]) {
+        expect((await send(who, "patch", url(TX.grade), { passing_points: ok })).status).toBe(200);
+        expect(row().passing_points).toBe(ok);
+      }
+    });
+    it.each(IN_X)("%s: a key named __proto__ or constructor is 400, nothing written", async (who) => {
+      for (const evil of ['{"gradename":"ឈ្មោះថ្មី","__proto__":{"gradeorder":9}}', '{"gradename":"ឈ្មោះថ្មី","constructor":{"x":1}}']) {
+        expect((await refuses(who, "patch", url(TX.grade), JSON.parse(evil))).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: a one-field change is 200, and the fields left out are as they were", async (who) => {
+      const before = copyOf(row());
+      const res = await send(who, "patch", url(TX.grade), { gradename: "ឈ្មោះថ្មី" });
+      expect(res.status).toBe(200);
+      expect(row().gradename).toBe("ឈ្មោះថ្មី");
+      expect(without(row(), "gradename")).toEqual(without(before, "gradename"));
+      expect(res.body.data).toMatchObject({ gradeid: TX.grade, gradename: "ឈ្មោះថ្មី" });
+    });
+    it.each(IN_X)("%s: each of the other fields changes alone", async (who) => {
+      for (const [change, column] of [
+        [{ gradedescription: "ពិពណ៌នាថ្មី" }, "gradedescription"],
+        [{ gradedescription: null }, "gradedescription"],
+        [{ passing_points: 5 }, "passing_points"],
+      ] as Array<[Row, string]>) {
+        const before = copyOf(row());
+        expect((await send(who, "patch", url(TX.grade), change)).status).toBe(200);
+        expect(row()).toMatchObject(change);
+        expect(without(row(), column)).toEqual(without(before, column));
+      }
+    });
+    it.each(IN_X)("%s: an empty body, a key that is not editable here (the parent, the order, anything else) and a value that breaks the field's rule are 400, nothing written", async (who) => {
+      for (const bad of [
+        {},
+        { unknown: 1 },
+        { gradename: "ឈ្មោះថ្មី", curriculumid: TX.curriculum2 },
+        { curriculumid: TX.curriculum2 },
+        { gradeorder: 5 },
+        { gradeid: TX.grade2 },
+        { gradename: khmerOf(51) },
+        { gradename: "ក" },
+        { gradename: "" },
+        { gradename: null },
+        { gradename: 5 },
+        { passing_points: "x" },
+        { passing_points: null },
+      ]) {
+        const res = await refuses(who, "patch", url(TX.grade), bad);
+        expect(res.status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: the name limit is 50 units: 50 Khmer letters are taken, 51 are not", async (who) => {
+      expect((await send(who, "patch", url(TX.grade), { gradename: khmerOf(50) })).status).toBe(200);
+      expect(row().gradename).toBe(khmerOf(50));
+      const refused = await refuses(who, "patch", url(TX.grade), { gradename: khmerOf(51) });
+      expect(refused.status).toBe(400);
+      expect(refused.body.fields.map((f: { field: string }) => f.field)).toEqual(["gradename"]);
+    });
+    it.each(IN_X)("%s: a name another grade of the same parent holds is refused (409), its own name again is not, and Y's name is free", async (who) => {
+      const taken = stored("grades", "gradeid", TX.grade2).gradename as string;
+      const refused = await refuses(who, "patch", url(TX.grade), { gradename: taken });
+      expect(refused.status).toBe(409);
+      expect(refused.body).toMatchObject({ code: "ALREADY_EXISTS", errormessage: "That grade already exists." });
+      expect((await send(who, "patch", url(TX.grade), { gradename: row().gradename })).status).toBe(200);
+      expect((await send(who, "patch", url(TX.grade), { gradename: stored("grades", "gradeid", TY.grade).gradename })).status).toBe(200);
+    });
+    it.each(IN_X)("%s: Y's and an unowned grade answer as an absent one does (404), nothing written", async (who) => {
+      expect(await asAbsent(who, "patch", (id) => r(url(id), { gradename: "ឈ្មោះថ្មី" }), TY.grade, TU.grade)).toBe(404);
+    });
+    it.each(IN_X)("%s: the grade in the path is the one checked, whatever else the request names", async (who) => {
+      expect(await asAbsentPath(who, "patch", (id) => r(url(id), { gradename: "ឈ្មោះថ្មី" }), "gradeid", TX.grade, TY.grade)).toBe(404);
+    });
+    it.each(IN_X)("%s: a grade that is deleted answers as an absent one does", async (who) => {
+      row().isdeleted = true;
+      expect(said(await refuses(who, "patch", url(TX.grade), { gradename: "ឈ្មោះថ្មី" })).status).toBe(404);
+    });
+    it("a platform user not acting: any grade, an unowned one too", async () => {
+      expect((await send(NOT_ACTING, "patch", url(TY.grade), { gradename: "ឈ្មោះថ្មី" })).status).toBe(200);
+      expect(stored("grades", "gradeid", TY.grade).gradename).toBe("ឈ្មោះថ្មី");
+      expect((await send(NOT_ACTING, "patch", url(TU.grade), { gradename: "ឈ្មោះថ្មី" })).status).toBe(200);
+      expect(stored("grades", "gradeid", TU.grade).gradename).toBe("ឈ្មោះថ្មី");
+      expect((await refuses(NOT_ACTING, "patch", url(MISSING), { gradename: "ឈ្មោះថ្មី" })).status).toBe(404);
+    });
+    it("a staff user who may view but not update is refused (403), nothing written", async () => {
+      const before = db.snapshot();
+      const res = await request(app.getHttpServer()).patch(url(TX.grade)).set("Authorization", viewerToken()).set("Connection", "close").send({ gradename: "ឈ្មោះថ្មី" });
+      expect(res.status).toBe(403);
+      expect(db.snapshot()).toEqual(before);
+    });
+    it("a school-user token and the server token are refused, nothing written", async () => {
+      for (const who of ["a school-user token", "a server token"] as Who[]) {
+        const res = await refuses(who, "patch", url(TX.grade), { gradename: "ឈ្មោះថ្មី" });
+        expect([401, 403]).toContain(res.status);
+      }
+    });
+  });
+
   describe("POST /grade", () => {
     const list = (who: Who, filter: object[] = []) => send(who, "post", "/grade", { pageindex: 1, pagesize: 50, filter });
     it.each(IN_X)("%s: lists X's grades, none of Y's or the unowned", async (who) => {
@@ -1138,7 +1397,28 @@ describe("content is confined to the caller's organisation", () => {
   });
 
   describe("DELETE /level/:levelid", () => {
-    it.each(IN_X)("%s: deletes X's level", async (who) => {
+    /** Deletes the lessons of a level (soft, as the route does): a level with none left can be deleted. */
+    const clearLessons = (levelid: string) => {
+      for (const l of db.tables.lessons.filter((x) => x.levelid === levelid)) l.isdeleted = true;
+    };
+    it.each(IN_X)("%s: deletes X's level once it has no lessons", async (who) => {
+      clearLessons(TX.level);
+      expect((await send(who, "delete", `/level/${TX.level}`)).status).toBe(200);
+      expect(stored("levels", "levelid", TX.level).isdeleted).toBe(true);
+    });
+    it.each(IN_X)("%s: a level that still has lessons is refused (400), naming it and counting them, nothing written", async (who) => {
+      const res = await refuses(who, "delete", `/level/${TX.level}`);
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "levelid", message: "កម្រិតទី១tagx still has 2 lessons. Delete or move them first." }]);
+      expect(stored("levels", "levelid", TX.level).isdeleted).toBeFalsy();
+    });
+    it.each(IN_X)("%s: a switched-off lesson counts and a deleted one does not; the singular reads right", async (who) => {
+      stored("lessons", "lessonid", TX.lesson2).lessonstatus = false;
+      stored("lessons", "lessonid", TX.lesson).isdeleted = true;
+      const res = await refuses(who, "delete", `/level/${TX.level}`);
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "levelid", message: "កម្រិតទី១tagx still has 1 lesson. Delete or move it first." }]);
+      stored("lessons", "lessonid", TX.lesson2).isdeleted = true;
       expect((await send(who, "delete", `/level/${TX.level}`)).status).toBe(200);
       expect(stored("levels", "levelid", TX.level).isdeleted).toBe(true);
     });
@@ -1149,6 +1429,7 @@ describe("content is confined to the caller's organisation", () => {
       expect(await asAbsentPath(who, "delete", (id) => r(`/level/${id}`), "levelid", TX.level, TY.level)).toBe(400);
     });
     it("a platform user not acting: any level", async () => {
+      clearLessons(TU.level);
       expect((await send(NOT_ACTING, "delete", `/level/${TU.level}`)).status).toBe(200);
       expect(stored("levels", "levelid", TU.level).isdeleted).toBe(true);
     });
@@ -1226,6 +1507,140 @@ describe("content is confined to the caller's organisation", () => {
     it("a platform user not acting: any level, into a grade of its owner", async () => {
       expect((await send(NOT_ACTING, "put", `/level/${TY.level}`, body(TY.grade))).status).toBe(200);
       expect(stored("levels", "levelid", TY.level).levelname).toBe("ឈ្មោះថ្មី");
+    });
+  });
+
+  describe("PATCH /level/:levelid", () => {
+    const url = (id: string) => `/level/${id}`;
+    const row = () => stored("levels", "levelid", TX.level);
+    it.each(IN_X)("%s: a key named __proto__ or constructor is 400, nothing written", async (who) => {
+      for (const evil of ['{"levelname":"ឈ្មោះថ្មី","__proto__":{"levelorder":9}}', '{"levelname":"ឈ្មោះថ្មី","constructor":{"x":1}}']) {
+        expect((await refuses(who, "patch", url(TX.level), JSON.parse(evil))).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: quiz_points of -5, 2.5 and 100001 are 400, nothing written", async (who) => {
+      for (const bad of [-5, 2.5, 100001]) {
+        expect((await refuses(who, "patch", url(TX.level), { quiz_points: bad })).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: quiz_points of 0 and of 100000 are taken, and stored", async (who) => {
+      for (const ok of [0, 100000]) {
+        expect((await send(who, "patch", url(TX.level), { quiz_points: ok })).status).toBe(200);
+        expect(row().quiz_points).toBe(ok);
+      }
+    });
+    it.each(IN_X)("%s: passing_points of -5, 2.5 and 100001 are 400, nothing written", async (who) => {
+      for (const bad of [-5, 2.5, 100001]) {
+        expect((await refuses(who, "patch", url(TX.level), { passing_points: bad })).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: a points field sent as a numeric string is 400, nothing written", async (who) => {
+      for (const bad of [{ quiz_points: "25" }, { passing_points: "5" }]) {
+        expect((await refuses(who, "patch", url(TX.level), bad)).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: passing_points of 0 and of 100000 are taken, and stored", async (who) => {
+      for (const ok of [0, 100000]) {
+        expect((await send(who, "patch", url(TX.level), { passing_points: ok })).status).toBe(200);
+        expect(row().passing_points).toBe(ok);
+      }
+    });
+    it.each(IN_X)("%s: a one-field change is 200, and the fields left out are as they were", async (who) => {
+      const before = copyOf(row());
+      const res = await send(who, "patch", url(TX.level), { levelname: "ឈ្មោះថ្មី" });
+      expect(res.status).toBe(200);
+      expect(row().levelname).toBe("ឈ្មោះថ្មី");
+      // (the level's points are recomputed by the update, as a `PUT`'s are)
+      expect(without(row(), "levelname", "points")).toEqual(without(before, "levelname", "points"));
+      expect(res.body.data).toMatchObject({ levelid: TX.level, levelname: "ឈ្មោះថ្មី" });
+    });
+    it.each(IN_X)("%s: each of the other fields changes alone", async (who) => {
+      for (const [change, column] of [
+        [{ leveldescription: "ពិពណ៌នាថ្មី" }, "leveldescription"],
+        [{ leveldescription: null }, "leveldescription"],
+        [{ passing_points: 5 }, "passing_points"],
+      ] as Array<[Row, string]>) {
+        const before = copyOf(row());
+        expect((await send(who, "patch", url(TX.level), change)).status).toBe(200);
+        expect(row()).toMatchObject(change);
+        expect(without(row(), column, "points")).toEqual(without(before, column, "points"));
+      }
+    });
+    it.each(IN_X)("%s: an empty body, a key that is not editable here (the parent, the order, anything else) and a value that breaks the field's rule are 400, nothing written", async (who) => {
+      for (const bad of [
+        {},
+        { unknown: 1 },
+        { levelname: "ឈ្មោះថ្មី", gradeid: TX.grade2 },
+        { gradeid: TX.grade2 },
+        { levelorder: 5 },
+        { levelid: TX.level2 },
+        { levelname: khmerOf(51) },
+        { levelname: "ក" },
+        { levelname: "" },
+        { levelname: null },
+        { levelname: 5 },
+        { quiz_points: "x" },
+        { passing_points: null },
+      ]) {
+        const res = await refuses(who, "patch", url(TX.level), bad);
+        expect(res.status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: the name limit is 50 units: 50 Khmer letters are taken, 51 are not", async (who) => {
+      expect((await send(who, "patch", url(TX.level), { levelname: khmerOf(50) })).status).toBe(200);
+      expect(row().levelname).toBe(khmerOf(50));
+      const refused = await refuses(who, "patch", url(TX.level), { levelname: khmerOf(51) });
+      expect(refused.status).toBe(400);
+      expect(refused.body.fields.map((f: { field: string }) => f.field)).toEqual(["levelname"]);
+    });
+    it.each(IN_X)("%s: a name another level of the same parent holds is refused (409), its own name again is not, and Y's name is free", async (who) => {
+      const taken = stored("levels", "levelid", TX.level2).levelname as string;
+      const refused = await refuses(who, "patch", url(TX.level), { levelname: taken });
+      expect(refused.status).toBe(409);
+      expect(refused.body).toMatchObject({ code: "ALREADY_EXISTS", errormessage: "That level already exists." });
+      expect((await send(who, "patch", url(TX.level), { levelname: row().levelname })).status).toBe(200);
+      expect((await send(who, "patch", url(TX.level), { levelname: stored("levels", "levelid", TY.level).levelname })).status).toBe(200);
+    });
+    it.each(IN_X)("%s: Y's and an unowned level answer as an absent one does (404), nothing written", async (who) => {
+      expect(await asAbsent(who, "patch", (id) => r(url(id), { levelname: "ឈ្មោះថ្មី" }), TY.level, TU.level)).toBe(404);
+    });
+    it.each(IN_X)("%s: the level in the path is the one checked, whatever else the request names", async (who) => {
+      expect(await asAbsentPath(who, "patch", (id) => r(url(id), { levelname: "ឈ្មោះថ្មី" }), "levelid", TX.level, TY.level)).toBe(404);
+    });
+    it.each(IN_X)("%s: a level that is deleted answers as an absent one does", async (who) => {
+      row().isdeleted = true;
+      expect(said(await refuses(who, "patch", url(TX.level), { levelname: "ឈ្មោះថ្មី" })).status).toBe(404);
+    });
+    it.each(IN_X)("%s: the quiz points and the pass mark are the stored ones unless the request names them, and the level's points follow the quiz points", async (who) => {
+      row().quiz_points = 40;
+      row().passing_points = 3;
+      expect((await send(who, "patch", url(TX.level), { levelname: "ឈ្មោះថ្មី" })).status).toBe(200);
+      expect(row()).toMatchObject({ quiz_points: 40, passing_points: 3 });
+      // two lessons of 100, and the level has an active quiz question: the level is worth 200 plus its quiz points
+      expect(row().points).toBe(240);
+      expect((await send(who, "patch", url(TX.level), { quiz_points: 60 })).status).toBe(200);
+      expect(row()).toMatchObject({ quiz_points: 60, passing_points: 3, points: 260, levelname: "ឈ្មោះថ្មី" });
+      // the grade is worth its switched-on levels: this one (260) and the second level (50)
+      expect(stored("grades", "gradeid", TX.grade).points).toBe(310);
+    });
+    it("a platform user not acting: any level, an unowned one too", async () => {
+      expect((await send(NOT_ACTING, "patch", url(TY.level), { levelname: "ឈ្មោះថ្មី" })).status).toBe(200);
+      expect(stored("levels", "levelid", TY.level).levelname).toBe("ឈ្មោះថ្មី");
+      expect((await send(NOT_ACTING, "patch", url(TU.level), { levelname: "ឈ្មោះថ្មី" })).status).toBe(200);
+      expect(stored("levels", "levelid", TU.level).levelname).toBe("ឈ្មោះថ្មី");
+      expect((await refuses(NOT_ACTING, "patch", url(MISSING), { levelname: "ឈ្មោះថ្មី" })).status).toBe(404);
+    });
+    it("a staff user who may view but not update is refused (403), nothing written", async () => {
+      const before = db.snapshot();
+      const res = await request(app.getHttpServer()).patch(url(TX.level)).set("Authorization", viewerToken()).set("Connection", "close").send({ levelname: "ឈ្មោះថ្មី" });
+      expect(res.status).toBe(403);
+      expect(db.snapshot()).toEqual(before);
+    });
+    it("a school-user token and the server token are refused, nothing written", async () => {
+      for (const who of ["a school-user token", "a server token"] as Who[]) {
+        const res = await refuses(who, "patch", url(TX.level), { levelname: "ឈ្មោះថ្មី" });
+        expect([401, 403]).toContain(res.status);
+      }
     });
   });
 
@@ -2025,6 +2440,156 @@ describe("content is confined to the caller's organisation", () => {
     });
   });
 
+  describe("PATCH /lesson/:lessonid", () => {
+    const url = (id: string) => `/lesson/${id}`;
+    const row = () => stored("lessons", "lessonid", TX.lesson);
+    it.each(IN_X)("%s: a key named __proto__ or constructor is 400, nothing written", async (who) => {
+      for (const evil of ['{"lessonname":"ឈ្មោះថ្មី","__proto__":{"lessonorder":9}}', '{"lessonname":"ឈ្មោះថ្មី","constructor":{"x":1}}']) {
+        expect((await refuses(who, "patch", url(TX.lesson), JSON.parse(evil))).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: total_points of 0, -5, 2.5 and 100001 are 400, nothing written", async (who) => {
+      for (const bad of [0, -5, 2.5, 100001]) {
+        expect((await refuses(who, "patch", url(TX.lesson), { total_points: bad })).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: total_points of 1 and of 100000 are taken, and stored", async (who) => {
+      for (const ok of [1, 100000]) {
+        expect((await send(who, "patch", url(TX.lesson), { total_points: ok })).status).toBe(200);
+        expect(row().total_points).toBe(ok);
+      }
+    });
+    it.each(IN_X)("%s: passing_points of -5, 2.5 and 100001 are 400, nothing written", async (who) => {
+      for (const bad of [-5, 2.5, 100001]) {
+        expect((await refuses(who, "patch", url(TX.lesson), { passing_points: bad })).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: a points field sent as a numeric string is 400, nothing written (also one that stays within the stored total)", async (who) => {
+      for (const bad of [{ total_points: "50" }, { passing_points: "20" }, { passing_points: "99" }, { total_points: "50", passing_points: "20" }]) {
+        expect((await refuses(who, "patch", url(TX.lesson), bad)).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: passing_points of 0, and of 100000 with a total of 100000, are taken, and stored", async (who) => {
+      expect((await send(who, "patch", url(TX.lesson), { passing_points: 0 })).status).toBe(200);
+      expect(row().passing_points).toBe(0);
+      expect((await send(who, "patch", url(TX.lesson), { total_points: 100000, passing_points: 100000 })).status).toBe(200);
+      expect(row()).toMatchObject({ total_points: 100000, passing_points: 100000 });
+    });
+    it.each(IN_X)("%s: the pass mark cannot be more than the total points: refused with the pass mark named, whichever of the two the request sends", async (who) => {
+      row().total_points = 30;
+      row().passing_points = 20;
+      const mark = (res: request.Response) => {
+        expect(res.status).toBe(400);
+        expect(res.body.fields).toEqual([{ field: "passing_points", message: "The pass mark can't be more than the lesson's total points." }]);
+      };
+      // both sent
+      mark(await refuses(who, "patch", url(TX.lesson), { total_points: 40, passing_points: 41 }));
+      // only the pass mark sent (above the stored total)
+      mark(await refuses(who, "patch", url(TX.lesson), { passing_points: 31 }));
+      // only the total sent, lowered under the stored pass mark
+      mark(await refuses(who, "patch", url(TX.lesson), { total_points: 19 }));
+      // a pass mark equal to the total, and a valid change, are taken
+      expect((await send(who, "patch", url(TX.lesson), { total_points: 25, passing_points: 25 })).status).toBe(200);
+      expect(row()).toMatchObject({ total_points: 25, passing_points: 25 });
+      expect((await send(who, "patch", url(TX.lesson), { total_points: 60 })).status).toBe(200);
+      expect(row()).toMatchObject({ total_points: 60, passing_points: 25 });
+    });
+    it.each(IN_X)("%s: a one-field change is 200, and the fields left out are as they were", async (who) => {
+      const before = copyOf(row());
+      const res = await send(who, "patch", url(TX.lesson), { lessonname: "ឈ្មោះថ្មី" });
+      expect(res.status).toBe(200);
+      expect(row().lessonname).toBe("ឈ្មោះថ្មី");
+      expect(without(row(), "lessonname")).toEqual(without(before, "lessonname"));
+      expect(res.body.data).toMatchObject({ lessonid: TX.lesson, lessonname: "ឈ្មោះថ្មី" });
+    });
+    it.each(IN_X)("%s: each of the other fields changes alone", async (who) => {
+      for (const [change, column] of [
+        [{ lessondescription: "ពិពណ៌នាថ្មី" }, "lessondescription"],
+        [{ lessondescription: null }, "lessondescription"],
+        [{ total_points: 40 }, "total_points"],
+        [{ passing_points: 25 }, "passing_points"],
+      ] as Array<[Row, string]>) {
+        const before = copyOf(row());
+        expect((await send(who, "patch", url(TX.lesson), change)).status).toBe(200);
+        expect(row()).toMatchObject(change);
+        expect(without(row(), column)).toEqual(without(before, column));
+      }
+    });
+    it.each(IN_X)("%s: an empty body, a key that is not editable here (the parent, the order, anything else) and a value that breaks the field's rule are 400, nothing written", async (who) => {
+      for (const bad of [
+        {},
+        { unknown: 1 },
+        { lessonname: "ឈ្មោះថ្មី", levelid: TX.level2 },
+        { levelid: TX.level2 },
+        { lessonorder: 5 },
+        { lessonid: TX.lesson2 },
+        { lessonname: khmerOf(51) },
+        { lessonname: "ក" },
+        { lessonname: "" },
+        { lessonname: null },
+        { lessonname: 5 },
+        { total_points: "x" },
+        { total_points: -1 },
+        { passing_points: null },
+      ]) {
+        const res = await refuses(who, "patch", url(TX.lesson), bad);
+        expect(res.status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: the name limit is 50 units: 50 Khmer letters are taken, 51 are not", async (who) => {
+      expect((await send(who, "patch", url(TX.lesson), { lessonname: khmerOf(50) })).status).toBe(200);
+      expect(row().lessonname).toBe(khmerOf(50));
+      const refused = await refuses(who, "patch", url(TX.lesson), { lessonname: khmerOf(51) });
+      expect(refused.status).toBe(400);
+      expect(refused.body.fields.map((f: { field: string }) => f.field)).toEqual(["lessonname"]);
+    });
+    it.each(IN_X)("%s: a name another lesson of the same parent holds is refused (409), its own name again is not, and Y's name is free", async (who) => {
+      const taken = stored("lessons", "lessonid", TX.lesson2).lessonname as string;
+      const refused = await refuses(who, "patch", url(TX.lesson), { lessonname: taken });
+      expect(refused.status).toBe(409);
+      expect(refused.body).toMatchObject({ code: "ALREADY_EXISTS", errormessage: "That lesson already exists." });
+      expect((await send(who, "patch", url(TX.lesson), { lessonname: row().lessonname })).status).toBe(200);
+      expect((await send(who, "patch", url(TX.lesson), { lessonname: stored("lessons", "lessonid", TY.lesson).lessonname })).status).toBe(200);
+    });
+    it.each(IN_X)("%s: Y's and an unowned lesson answer as an absent one does (404), nothing written", async (who) => {
+      expect(await asAbsent(who, "patch", (id) => r(url(id), { lessonname: "ឈ្មោះថ្មី" }), TY.lesson, TU.lesson)).toBe(404);
+    });
+    it.each(IN_X)("%s: the lesson in the path is the one checked, whatever else the request names", async (who) => {
+      expect(await asAbsentPath(who, "patch", (id) => r(url(id), { lessonname: "ឈ្មោះថ្មី" }), "lessonid", TX.lesson, TY.lesson)).toBe(404);
+    });
+    it.each(IN_X)("%s: a lesson that is deleted answers as an absent one does", async (who) => {
+      row().isdeleted = true;
+      expect(said(await refuses(who, "patch", url(TX.lesson), { lessonname: "ឈ្មោះថ្មី" })).status).toBe(404);
+    });
+    it.each(IN_X)("%s: the total points and the pass mark are the stored ones unless the request names them", async (who) => {
+      row().total_points = 30;
+      row().passing_points = 20;
+      expect((await send(who, "patch", url(TX.lesson), { lessonname: "ឈ្មោះថ្មី" })).status).toBe(200);
+      expect(row()).toMatchObject({ total_points: 30, passing_points: 20, lessonname: "ឈ្មោះថ្មី" });
+      expect((await send(who, "patch", url(TX.lesson), { total_points: 55, passing_points: 35 })).status).toBe(200);
+      expect(row()).toMatchObject({ total_points: 55, passing_points: 35, lessonname: "ឈ្មោះថ្មី" });
+    });
+    it("a platform user not acting: any lesson, an unowned one too", async () => {
+      expect((await send(NOT_ACTING, "patch", url(TY.lesson), { lessonname: "ឈ្មោះថ្មី" })).status).toBe(200);
+      expect(stored("lessons", "lessonid", TY.lesson).lessonname).toBe("ឈ្មោះថ្មី");
+      expect((await send(NOT_ACTING, "patch", url(TU.lesson), { lessonname: "ឈ្មោះថ្មី" })).status).toBe(200);
+      expect(stored("lessons", "lessonid", TU.lesson).lessonname).toBe("ឈ្មោះថ្មី");
+      expect((await refuses(NOT_ACTING, "patch", url(MISSING), { lessonname: "ឈ្មោះថ្មី" })).status).toBe(404);
+    });
+    it("a staff user who may view but not update is refused (403), nothing written", async () => {
+      const before = db.snapshot();
+      const res = await request(app.getHttpServer()).patch(url(TX.lesson)).set("Authorization", viewerToken()).set("Connection", "close").send({ lessonname: "ឈ្មោះថ្មី" });
+      expect(res.status).toBe(403);
+      expect(db.snapshot()).toEqual(before);
+    });
+    it("a school-user token and the server token are refused, nothing written", async () => {
+      for (const who of ["a school-user token", "a server token"] as Who[]) {
+        const res = await refuses(who, "patch", url(TX.lesson), { lessonname: "ឈ្មោះថ្មី" });
+        expect([401, 403]).toContain(res.status);
+      }
+    });
+  });
+
   describe("POST /lesson", () => {
     const list = (who: Who, filter: object[] = []) => send(who, "post", "/lesson", { pageindex: 1, pagesize: 50, filter });
     it.each(IN_X)("%s: lists X's lessons, none of Y's or the unowned", async (who) => {
@@ -2782,6 +3347,446 @@ describe("content is confined to the caller's organisation", () => {
       expect([orderOf(TU.practice2), orderOf(TU.practice)]).toEqual([1, 2]);
     });
     it("a platform user not acting: a lesson or a practice that is not there is the 404 an absent one gets", async () => {
+      expect((await refuses(NOT_ACTING, "put", url(MISSING), body([]))).status).toBe(404);
+      expect((await refuses(NOT_ACTING, "put", url(TX.lesson), body([...ALL, MISSING]))).status).toBe(404);
+    });
+    it("a staff user who may view but not update is refused (403), nothing written", async () => {
+      const viewer = bearer({ lmsuserid: "vw", lmsuserroles: [Role.admin], permissions: ["view_curriculum"], organisationid: X, isplatform: false });
+      const before = db.snapshot();
+      const res = await request(app.getHttpServer()).put(url(TX.lesson)).set("Authorization", viewer).set("Connection", "close").send(body(ALL));
+      expect(res.status).toBe(403);
+      expect(db.snapshot()).toEqual(before);
+    });
+    it("a school-user token and the server token are refused, nothing written", async () => {
+      for (const who of ["a school-user token", "a server token"] as Who[]) {
+        const res = await refuses(who, "put", url(TX.lesson), body(ALL));
+        expect([401, 403]).toContain(res.status);
+      }
+    });
+  });
+
+  describe("PUT /lesson/practice/question/reorder/:lessonpracticeid", () => {
+    const [EXTRA, OTHER_PARENT_KID, SECOND, EMPTY_PARENT] = [uuid(15201), uuid(15202), uuid(15205), uuid(15204)];
+    const url = (parent: string) => `/lesson/practice/question/reorder/${parent}`;
+    const body = (list: string[]) => ({ lessonpracticequestionids: list });
+    const KIDS = [TX.practiceQuestion, SECOND];
+    const ALL = [...KIDS, EXTRA];
+    const orderOf = (id: string) => stored("lessonpracticequestions", "lessonpracticequestionid", id).lessonpracticequestionorder;
+    const ownerRow = () => stored("lessonpractices", "lessonpracticeid", TX.practice);
+    beforeEach(() => {
+      // the parent holds a third child (its number ties with the first, as an admin's typed numbers can leave them); a sibling parent holds
+      // one of its own; a third parent holds none
+      db.add("lessonpracticequestions", { lessonpracticequestionid: EXTRA, lessonpracticeid: TX.practice, questionid: TX.question2, lessonpracticequestionstatus: true, lessonpracticequestionorder: 1 });
+      db.add("lessonpracticequestions", { lessonpracticequestionid: SECOND, lessonpracticeid: TX.practice, questionid: TX.question2, lessonpracticequestionstatus: true, lessonpracticequestionorder: 2 });
+      db.add("lessonpracticequestions", { lessonpracticequestionid: OTHER_PARENT_KID, lessonpracticeid: TX.practice2, questionid: TX.question2, lessonpracticequestionstatus: true, lessonpracticequestionorder: 1 });
+      db.add("lessonpractices", { lessonpracticeid: EMPTY_PARENT, lessonid: TX.lesson, lessonpracticename: "Empty", lessonpracticeorder: 9, lessonpracticestatus: true, points: 10 });
+    });
+    /** The tables as they stood, with only the order of the named children changed to 1..n in the order given, and the order of nothing else. */
+    const afterReorder = (before: Record<string, Row[]>, list: string[]) => {
+      const expected = JSON.parse(JSON.stringify(before)) as Record<string, Row[]>;
+      for (const [index, id] of list.entries()) Object.assign(expected.lessonpracticequestions.find((r) => r.lessonpracticequestionid === id)!, { lessonpracticequestionorder: index + 1 });
+      // the row that owns them is stamped (the curriculum tree reads edit times), nothing else of it changes
+      Object.assign(expected.lessonpractices.find((r) => r.lessonpracticeid === TX.practice)!, { updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
+      return expected;
+    };
+    it.each(IN_X)("%s: sets the order to 1..n in the order given, stamps the owner, and nothing else changes", async (who) => {
+      const list = [EXTRA, ...[...KIDS].reverse()];
+      const before = db.snapshot();
+      const res = await send(who, "put", url(TX.practice), body(list));
+      expect(res.status).toBe(200);
+      expect(withoutReference(res.body)).toEqual({ error: false, data: true });
+      expect(list.map(orderOf)).toEqual([1, 2, 3]);
+      // the sibling parent's child, Y's and the unowned ones are where they were
+      expect(db.snapshot()).toEqual(afterReorder(before, list));
+      expect(ownerRow().updated_at).toBeDefined();
+    });
+    it.each(IN_X)("%s: a switched-off child is part of the set, and the order of a switched-off one is set too", async (who) => {
+      stored("lessonpracticequestions", "lessonpracticequestionid", EXTRA).lessonpracticequestionstatus = false;
+      expect((await send(who, "put", url(TX.practice), body([KIDS[1], EXTRA, KIDS[0]]))).status).toBe(200);
+      expect([KIDS[1], EXTRA, KIDS[0]].map(orderOf)).toEqual([1, 2, 3]);
+    });
+    it.each(IN_X)("%s: a parent with no children takes an empty list and writes nothing", async (who) => {
+      const before = db.snapshot();
+      const res = await send(who, "put", url(EMPTY_PARENT), body([]));
+      expect(res.status).toBe(200);
+      expect(db.snapshot()).toEqual(before);
+    });
+    it.each(IN_X)("%s: Y's and an unowned parent answer as an absent one does, nothing written", async (who) => {
+      expect(await asAbsent(who, "put", (id) => r(url(id), body(ALL)), TY.practice, TU.practice)).toBe(404);
+    });
+    it.each(IN_X)("%s: the parent in the path is the one checked", async (who) => {
+      expect(await asAbsentPath(who, "put", (id) => r(url(id), body(ALL)), "lessonpracticeid", TX.practice, TY.practice)).toBe(404);
+    });
+    it.each(IN_X)("%s: a list holding Y's child or an unowned one is the 404 an absent child gets, the whole request refused, nothing written", async (who) => {
+      expect(await asAbsent(who, "put", (id) => r(url(TX.practice), body([id, ...ALL])), TY.practiceQuestion, TU.practiceQuestion)).toBe(404);
+    });
+    it.each(IN_X)("%s: a partial list is refused with what is wrong counted, and nothing is written", async (who) => {
+      const res = await refuses(who, "put", url(TX.practice), body([EXTRA, KIDS[0]]));
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "lessonpracticequestionids", message: "The list must hold every question of this practice, once each, and nothing else: 1 missing." }]);
+      const none = await refuses(who, "put", url(TX.practice), body([]));
+      expect(none.status).toBe(400);
+      expect(none.body.fields).toEqual([{ field: "lessonpracticequestionids", message: "The list must hold every question of this practice, once each, and nothing else: 3 missing." }]);
+    });
+    it.each(IN_X)("%s: X's child of another parent is refused, with a left-out one counted too; nothing is written", async (who) => {
+      const res = await refuses(who, "put", url(TX.practice), body([...ALL, OTHER_PARENT_KID]));
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "lessonpracticequestionids", message: "The list must hold every question of this practice, once each, and nothing else: 1 not in this practice." }]);
+      const both = await refuses(who, "put", url(TX.practice), body([EXTRA, OTHER_PARENT_KID, KIDS[0]]));
+      expect(both.status).toBe(400);
+      expect(both.body.fields).toEqual([{ field: "lessonpracticequestionids", message: "The list must hold every question of this practice, once each, and nothing else: 1 missing, 1 not in this practice." }]);
+    });
+    it.each(IN_X)("%s: a repeated child is refused, nothing written", async (who) => {
+      for (const list of [[...ALL, EXTRA], [EXTRA, EXTRA, KIDS[0]]]) {
+        expect((await refuses(who, "put", url(TX.practice), body(list))).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: a body that is not a list of ids, and a list of 501 ids, are refused, nothing written", async (who) => {
+      for (const bad of [{}, { lessonpracticequestionids: "x" }, { lessonpracticequestionids: ["not-an-id"] }, { lessonpracticequestionids: [EXTRA], extra: 1 }, { lessonpracticequestionids: null }, { lessonpracticequestionids: Array.from({ length: 501 }, (_, i) => uuid(900000 + i)) }]) {
+        expect((await refuses(who, "put", url(TX.practice), bad)).status).toBe(400);
+      }
+      expect((await refuses(who, "put", url("not-an-id"), body(ALL))).status).toBe(400);
+    });
+    it("the routes beside it still answer: the order of one child by its number", async () => {
+      const res = await send("X's Organisation Admin", "put", `/lesson/practice/question/order/${TX.practiceQuestion}/7`);
+      expect(res.status).toBe(200);
+      expect(Number(stored("lessonpracticequestions", "lessonpracticequestionid", TX.practiceQuestion).lessonpracticequestionorder)).toBe(7);
+    });
+    it("a platform user not acting: any parent's children, an unowned parent's too", async () => {
+      expect((await send(NOT_ACTING, "put", url(TY.practice), body([TY.practiceQuestion]))).status).toBe(200);
+      expect((await send(NOT_ACTING, "put", url(TU.practice), body([TU.practiceQuestion]))).status).toBe(200);
+    });
+    it("a platform user not acting: a parent or a child that is not there is the 404 an absent one gets", async () => {
+      expect((await refuses(NOT_ACTING, "put", url(MISSING), body([]))).status).toBe(404);
+      expect((await refuses(NOT_ACTING, "put", url(TX.practice), body([...ALL, MISSING]))).status).toBe(404);
+    });
+    it("a staff user who may view but not update is refused (403), nothing written", async () => {
+      const viewer = bearer({ lmsuserid: "vw", lmsuserroles: [Role.admin], permissions: ["view_curriculum"], organisationid: X, isplatform: false });
+      const before = db.snapshot();
+      const res = await request(app.getHttpServer()).put(url(TX.practice)).set("Authorization", viewer).set("Connection", "close").send(body(ALL));
+      expect(res.status).toBe(403);
+      expect(db.snapshot()).toEqual(before);
+    });
+    it("a school-user token and the server token are refused, nothing written", async () => {
+      for (const who of ["a school-user token", "a server token"] as Who[]) {
+        const res = await refuses(who, "put", url(TX.practice), body(ALL));
+        expect([401, 403]).toContain(res.status);
+      }
+    });
+  });
+
+  describe("PUT /lesson/quiz/question/reorder/:lessonquizid", () => {
+    const [EXTRA, OTHER_PARENT_KID, SECOND, EMPTY_PARENT] = [uuid(15301), uuid(15302), uuid(15305), uuid(15304)];
+    const url = (parent: string) => `/lesson/quiz/question/reorder/${parent}`;
+    const body = (list: string[]) => ({ lessonquizquestionids: list });
+    const KIDS = [TX.quizQuestion, SECOND];
+    const ALL = [...KIDS, EXTRA];
+    const orderOf = (id: string) => stored("lessonquizquestions", "lessonquizquestionid", id).lessonquizquestionorder;
+    const ownerRow = () => stored("lessonquizzes", "lessonquizid", TX.quiz);
+    beforeEach(() => {
+      // the parent holds a third child (its number ties with the first, as an admin's typed numbers can leave them); a sibling parent holds
+      // one of its own; a third parent holds none
+      db.add("lessonquizquestions", { lessonquizquestionid: EXTRA, lessonquizid: TX.quiz, questionid: TX.question2, lessonquizquestionstatus: true, lessonquizquestionorder: 1 });
+      db.add("lessonquizquestions", { lessonquizquestionid: SECOND, lessonquizid: TX.quiz, questionid: TX.question2, lessonquizquestionstatus: true, lessonquizquestionorder: 2 });
+      db.add("lessonquizquestions", { lessonquizquestionid: OTHER_PARENT_KID, lessonquizid: TX.quiz2, questionid: TX.question2, lessonquizquestionstatus: true, lessonquizquestionorder: 1 });
+      db.add("lessonquizzes", { lessonquizid: EMPTY_PARENT, lessonid: TX.lesson, lessonquizname: "Empty", lessonquizorder: 9, lessonquizstatus: true, points: 10 });
+    });
+    /** The tables as they stood, with only the order of the named children changed to 1..n in the order given. */
+    const afterReorder = (before: Record<string, Row[]>, list: string[]) => {
+      const expected = JSON.parse(JSON.stringify(before)) as Record<string, Row[]>;
+      for (const [index, id] of list.entries()) Object.assign(expected.lessonquizquestions.find((r) => r.lessonquizquestionid === id)!, { lessonquizquestionorder: index + 1 });
+      // the row that owns them is stamped (the curriculum tree reads edit times), nothing else of it changes
+      Object.assign(expected.lessonquizzes.find((r) => r.lessonquizid === TX.quiz)!, { updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
+      return expected;
+    };
+    it.each(IN_X)("%s: sets the order to 1..n in the order given, stamps the owner, and nothing else changes", async (who) => {
+      const list = [EXTRA, ...[...KIDS].reverse()];
+      const before = db.snapshot();
+      const res = await send(who, "put", url(TX.quiz), body(list));
+      expect(res.status).toBe(200);
+      expect(withoutReference(res.body)).toEqual({ error: false, data: true });
+      expect(list.map(orderOf)).toEqual([1, 2, 3]);
+      // the sibling parent's child, Y's and the unowned ones are where they were
+      expect(db.snapshot()).toEqual(afterReorder(before, list));
+      expect(ownerRow().updated_at).toBeDefined();
+    });
+    it.each(IN_X)("%s: a switched-off child is part of the set, and the order of a switched-off one is set too", async (who) => {
+      stored("lessonquizquestions", "lessonquizquestionid", EXTRA).lessonquizquestionstatus = false;
+      expect((await send(who, "put", url(TX.quiz), body([KIDS[1], EXTRA, KIDS[0]]))).status).toBe(200);
+      expect([KIDS[1], EXTRA, KIDS[0]].map(orderOf)).toEqual([1, 2, 3]);
+    });
+    it.each(IN_X)("%s: a parent with no children takes an empty list and writes nothing", async (who) => {
+      const before = db.snapshot();
+      const res = await send(who, "put", url(EMPTY_PARENT), body([]));
+      expect(res.status).toBe(200);
+      expect(db.snapshot()).toEqual(before);
+    });
+    it.each(IN_X)("%s: Y's and an unowned parent answer as an absent one does, nothing written", async (who) => {
+      expect(await asAbsent(who, "put", (id) => r(url(id), body(ALL)), TY.quiz, TU.quiz)).toBe(404);
+    });
+    it.each(IN_X)("%s: the parent in the path is the one checked", async (who) => {
+      expect(await asAbsentPath(who, "put", (id) => r(url(id), body(ALL)), "lessonquizid", TX.quiz, TY.quiz)).toBe(404);
+    });
+    it.each(IN_X)("%s: a list holding Y's child or an unowned one is the 404 an absent child gets, the whole request refused, nothing written", async (who) => {
+      expect(await asAbsent(who, "put", (id) => r(url(TX.quiz), body([id, ...ALL])), TY.quizQuestion, TU.quizQuestion)).toBe(404);
+    });
+    it.each(IN_X)("%s: a partial list is refused with what is wrong counted, and nothing is written", async (who) => {
+      const res = await refuses(who, "put", url(TX.quiz), body([EXTRA, KIDS[0]]));
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "lessonquizquestionids", message: "The list must hold every question of this quiz, once each, and nothing else: 1 missing." }]);
+      const none = await refuses(who, "put", url(TX.quiz), body([]));
+      expect(none.status).toBe(400);
+      expect(none.body.fields).toEqual([{ field: "lessonquizquestionids", message: "The list must hold every question of this quiz, once each, and nothing else: 3 missing." }]);
+    });
+    it.each(IN_X)("%s: X's child of another parent is refused, with a left-out one counted too; nothing is written", async (who) => {
+      const res = await refuses(who, "put", url(TX.quiz), body([...ALL, OTHER_PARENT_KID]));
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "lessonquizquestionids", message: "The list must hold every question of this quiz, once each, and nothing else: 1 not in this quiz." }]);
+      const both = await refuses(who, "put", url(TX.quiz), body([EXTRA, OTHER_PARENT_KID, KIDS[0]]));
+      expect(both.status).toBe(400);
+      expect(both.body.fields).toEqual([{ field: "lessonquizquestionids", message: "The list must hold every question of this quiz, once each, and nothing else: 1 missing, 1 not in this quiz." }]);
+    });
+    it.each(IN_X)("%s: a repeated child is refused, nothing written", async (who) => {
+      for (const list of [[...ALL, EXTRA], [EXTRA, EXTRA, KIDS[0]]]) {
+        expect((await refuses(who, "put", url(TX.quiz), body(list))).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: a body that is not a list of ids, and a list of 501 ids, are refused, nothing written", async (who) => {
+      for (const bad of [{}, { lessonquizquestionids: "x" }, { lessonquizquestionids: ["not-an-id"] }, { lessonquizquestionids: [EXTRA], extra: 1 }, { lessonquizquestionids: null }, { lessonquizquestionids: Array.from({ length: 501 }, (_, i) => uuid(900000 + i)) }]) {
+        expect((await refuses(who, "put", url(TX.quiz), bad)).status).toBe(400);
+      }
+      expect((await refuses(who, "put", url("not-an-id"), body(ALL))).status).toBe(400);
+    });
+    it("the routes beside it still answer: the order of one child by its number", async () => {
+      const res = await send("X's Organisation Admin", "put", `/lesson/quiz/question/order/${TX.quizQuestion}/7`);
+      expect(res.status).toBe(200);
+      expect(Number(stored("lessonquizquestions", "lessonquizquestionid", TX.quizQuestion).lessonquizquestionorder)).toBe(7);
+    });
+    it("a platform user not acting: any parent's children, an unowned parent's too", async () => {
+      expect((await send(NOT_ACTING, "put", url(TY.quiz), body([TY.quizQuestion]))).status).toBe(200);
+      expect((await send(NOT_ACTING, "put", url(TU.quiz), body([TU.quizQuestion]))).status).toBe(200);
+    });
+    it("a platform user not acting: a parent or a child that is not there is the 404 an absent one gets", async () => {
+      expect((await refuses(NOT_ACTING, "put", url(MISSING), body([]))).status).toBe(404);
+      expect((await refuses(NOT_ACTING, "put", url(TX.quiz), body([...ALL, MISSING]))).status).toBe(404);
+    });
+    it("a staff user who may view but not update is refused (403), nothing written", async () => {
+      const viewer = bearer({ lmsuserid: "vw", lmsuserroles: [Role.admin], permissions: ["view_curriculum"], organisationid: X, isplatform: false });
+      const before = db.snapshot();
+      const res = await request(app.getHttpServer()).put(url(TX.quiz)).set("Authorization", viewer).set("Connection", "close").send(body(ALL));
+      expect(res.status).toBe(403);
+      expect(db.snapshot()).toEqual(before);
+    });
+    it("a school-user token and the server token are refused, nothing written", async () => {
+      for (const who of ["a school-user token", "a server token"] as Who[]) {
+        const res = await refuses(who, "put", url(TX.quiz), body(ALL));
+        expect([401, 403]).toContain(res.status);
+      }
+    });
+  });
+
+  describe("PUT /level/quiz/question/reorder/:levelid", () => {
+    const [EXTRA, OTHER_PARENT_KID, SECOND, EMPTY_PARENT] = [uuid(15401), uuid(15402), uuid(15405), uuid(15404)];
+    const url = (parent: string) => `/level/quiz/question/reorder/${parent}`;
+    const body = (list: string[]) => ({ levelquizquestionids: list });
+    const KIDS = [TX.levelQuestion, SECOND];
+    const ALL = [...KIDS, EXTRA];
+    const orderOf = (id: string) => stored("levelquizquestions", "levelquizquestionid", id).levelquizquestionorder;
+    const ownerRow = () => stored("levels", "levelid", TX.level);
+    beforeEach(() => {
+      // the parent holds a third child (its number ties with the first, as an admin's typed numbers can leave them); a sibling parent holds
+      // one of its own; a third parent holds none
+      db.add("levelquizquestions", { levelquizquestionid: EXTRA, levelid: TX.level, questionid: TX.question2, lessonid: TX.lesson, levelquizquestionstatus: true, levelquizquestionorder: 1 });
+      db.add("levelquizquestions", { levelquizquestionid: SECOND, levelid: TX.level, questionid: TX.question2, lessonid: TX.lesson, levelquizquestionstatus: true, levelquizquestionorder: 2 });
+      db.add("levelquizquestions", { levelquizquestionid: OTHER_PARENT_KID, levelid: TX.level2, questionid: TX.question2, lessonid: TX.lesson, levelquizquestionstatus: true, levelquizquestionorder: 1 });
+      db.add("levels", { levelid: EMPTY_PARENT, gradeid: TX.grade, levelname: "Empty", levelorder: 9, levelstatus: true, quiz_points: 100, passing_points: 0 });
+    });
+    /** The tables as they stood, with only the order of the named children changed to 1..n in the order given. */
+    const afterReorder = (before: Record<string, Row[]>, list: string[]) => {
+      const expected = JSON.parse(JSON.stringify(before)) as Record<string, Row[]>;
+      for (const [index, id] of list.entries()) Object.assign(expected.levelquizquestions.find((r) => r.levelquizquestionid === id)!, { levelquizquestionorder: index + 1 });
+      // the row that owns them is stamped (the curriculum tree reads edit times), nothing else of it changes
+      Object.assign(expected.levels.find((r) => r.levelid === TX.level)!, { updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
+      return expected;
+    };
+    it.each(IN_X)("%s: sets the order to 1..n in the order given, stamps the owner, and nothing else changes", async (who) => {
+      const list = [EXTRA, ...[...KIDS].reverse()];
+      const before = db.snapshot();
+      const res = await send(who, "put", url(TX.level), body(list));
+      expect(res.status).toBe(200);
+      expect(withoutReference(res.body)).toEqual({ error: false, data: true });
+      expect(list.map(orderOf)).toEqual([1, 2, 3]);
+      // the sibling parent's child, Y's and the unowned ones are where they were
+      expect(db.snapshot()).toEqual(afterReorder(before, list));
+      expect(ownerRow().updated_at).toBeDefined();
+    });
+    it.each(IN_X)("%s: a switched-off child is part of the set, and the order of a switched-off one is set too", async (who) => {
+      stored("levelquizquestions", "levelquizquestionid", EXTRA).levelquizquestionstatus = false;
+      expect((await send(who, "put", url(TX.level), body([KIDS[1], EXTRA, KIDS[0]]))).status).toBe(200);
+      expect([KIDS[1], EXTRA, KIDS[0]].map(orderOf)).toEqual([1, 2, 3]);
+    });
+    it.each(IN_X)("%s: a parent with no children takes an empty list and writes nothing", async (who) => {
+      const before = db.snapshot();
+      const res = await send(who, "put", url(EMPTY_PARENT), body([]));
+      expect(res.status).toBe(200);
+      expect(db.snapshot()).toEqual(before);
+    });
+    it.each(IN_X)("%s: Y's and an unowned parent answer as an absent one does, nothing written", async (who) => {
+      expect(await asAbsent(who, "put", (id) => r(url(id), body(ALL)), TY.level, TU.level)).toBe(404);
+    });
+    it.each(IN_X)("%s: the parent in the path is the one checked", async (who) => {
+      expect(await asAbsentPath(who, "put", (id) => r(url(id), body(ALL)), "levelid", TX.level, TY.level)).toBe(404);
+    });
+    it.each(IN_X)("%s: a list holding Y's child or an unowned one is the 404 an absent child gets, the whole request refused, nothing written", async (who) => {
+      expect(await asAbsent(who, "put", (id) => r(url(TX.level), body([id, ...ALL])), TY.levelQuestion, TU.levelQuestion)).toBe(404);
+    });
+    it.each(IN_X)("%s: a partial list is refused with what is wrong counted, and nothing is written", async (who) => {
+      const res = await refuses(who, "put", url(TX.level), body([EXTRA, KIDS[0]]));
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "levelquizquestionids", message: "The list must hold every question of this level, once each, and nothing else: 1 missing." }]);
+      const none = await refuses(who, "put", url(TX.level), body([]));
+      expect(none.status).toBe(400);
+      expect(none.body.fields).toEqual([{ field: "levelquizquestionids", message: "The list must hold every question of this level, once each, and nothing else: 3 missing." }]);
+    });
+    it.each(IN_X)("%s: X's child of another parent is refused, with a left-out one counted too; nothing is written", async (who) => {
+      const res = await refuses(who, "put", url(TX.level), body([...ALL, OTHER_PARENT_KID]));
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "levelquizquestionids", message: "The list must hold every question of this level, once each, and nothing else: 1 not in this level." }]);
+      const both = await refuses(who, "put", url(TX.level), body([EXTRA, OTHER_PARENT_KID, KIDS[0]]));
+      expect(both.status).toBe(400);
+      expect(both.body.fields).toEqual([{ field: "levelquizquestionids", message: "The list must hold every question of this level, once each, and nothing else: 1 missing, 1 not in this level." }]);
+    });
+    it.each(IN_X)("%s: a repeated child is refused, nothing written", async (who) => {
+      for (const list of [[...ALL, EXTRA], [EXTRA, EXTRA, KIDS[0]]]) {
+        expect((await refuses(who, "put", url(TX.level), body(list))).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: a body that is not a list of ids, and a list of 501 ids, are refused, nothing written", async (who) => {
+      for (const bad of [{}, { levelquizquestionids: "x" }, { levelquizquestionids: ["not-an-id"] }, { levelquizquestionids: [EXTRA], extra: 1 }, { levelquizquestionids: null }, { levelquizquestionids: Array.from({ length: 501 }, (_, i) => uuid(900000 + i)) }]) {
+        expect((await refuses(who, "put", url(TX.level), bad)).status).toBe(400);
+      }
+      expect((await refuses(who, "put", url("not-an-id"), body(ALL))).status).toBe(400);
+    });
+    it("the routes beside it still answer: the order of one child by its number", async () => {
+      const res = await send("X's Organisation Admin", "put", `/level/quiz/question/order/${TX.levelQuestion}/7`);
+      expect(res.status).toBe(200);
+      expect(Number(stored("levelquizquestions", "levelquizquestionid", TX.levelQuestion).levelquizquestionorder)).toBe(7);
+    });
+    it("a platform user not acting: any parent's children, an unowned parent's too", async () => {
+      expect((await send(NOT_ACTING, "put", url(TY.level), body([TY.levelQuestion]))).status).toBe(200);
+      expect((await send(NOT_ACTING, "put", url(TU.level), body([TU.levelQuestion]))).status).toBe(200);
+    });
+    it("a platform user not acting: a parent or a child that is not there is the 404 an absent one gets", async () => {
+      expect((await refuses(NOT_ACTING, "put", url(MISSING), body([]))).status).toBe(404);
+      expect((await refuses(NOT_ACTING, "put", url(TX.level), body([...ALL, MISSING]))).status).toBe(404);
+    });
+    it("a staff user who may view but not update is refused (403), nothing written", async () => {
+      const viewer = bearer({ lmsuserid: "vw", lmsuserroles: [Role.admin], permissions: ["view_curriculum"], organisationid: X, isplatform: false });
+      const before = db.snapshot();
+      const res = await request(app.getHttpServer()).put(url(TX.level)).set("Authorization", viewer).set("Connection", "close").send(body(ALL));
+      expect(res.status).toBe(403);
+      expect(db.snapshot()).toEqual(before);
+    });
+    it("a school-user token and the server token are refused, nothing written", async () => {
+      for (const who of ["a school-user token", "a server token"] as Who[]) {
+        const res = await refuses(who, "put", url(TX.level), body(ALL));
+        expect([401, 403]).toContain(res.status);
+      }
+    });
+  });
+
+  describe("PUT /lesson/plan/reorder/:lessonid", () => {
+    const [EXTRA, OTHER_PARENT_KID, SECOND, EMPTY_PARENT] = [uuid(15501), uuid(15502), uuid(15505), uuid(15504)];
+    const url = (parent: string) => `/lesson/plan/reorder/${parent}`;
+    const body = (list: string[]) => ({ lessonplanids: list });
+    const KIDS = [TX.plan, SECOND];
+    const ALL = [...KIDS, EXTRA];
+    const orderOf = (id: string) => stored("lessonplans", "lessonplanid", id).lessonplanorder;
+    const ownerRow = () => stored("lessons", "lessonid", TX.lesson);
+    beforeEach(() => {
+      // the parent holds a third child (its number ties with the first, as an admin's typed numbers can leave them); a sibling parent holds
+      // one of its own; a third parent holds none
+      db.add("lessonplans", { lessonplanid: EXTRA, lessonid: TX.lesson, documentid: TX.document2, lessonplanname: "Extra plan", lessonplandescription: "d", lessonplanstatus: true, lessonplanorder: 1 });
+      db.add("lessonplans", { lessonplanid: SECOND, lessonid: TX.lesson, documentid: TX.document2, lessonplanname: "Extra plan", lessonplandescription: "d", lessonplanstatus: true, lessonplanorder: 2 });
+      db.add("lessonplans", { lessonplanid: OTHER_PARENT_KID, lessonid: TX.lesson2, documentid: TX.document2, lessonplanname: "Extra plan", lessonplandescription: "d", lessonplanstatus: true, lessonplanorder: 1 });
+      db.add("lessons", { lessonid: EMPTY_PARENT, levelid: TX.level, lessonname: "Empty", lessonorder: 9, lessonstatus: true, total_points: 100, passing_points: 0 });
+    });
+    /** The tables as they stood, with only the order of the named children changed to 1..n in the order given (its own edit time moves too). */
+    const afterReorder = (before: Record<string, Row[]>, list: string[]) => {
+      const expected = JSON.parse(JSON.stringify(before)) as Record<string, Row[]>;
+      for (const [index, id] of list.entries()) Object.assign(expected.lessonplans.find((r) => r.lessonplanid === id)!, { lessonplanorder: index + 1, updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
+      // the row that owns them is stamped (the curriculum tree reads edit times), nothing else of it changes
+      Object.assign(expected.lessons.find((r) => r.lessonid === TX.lesson)!, { updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
+      return expected;
+    };
+    it.each(IN_X)("%s: sets the order to 1..n in the order given, stamps the owner, and nothing else changes", async (who) => {
+      const list = [EXTRA, ...[...KIDS].reverse()];
+      const before = db.snapshot();
+      const res = await send(who, "put", url(TX.lesson), body(list));
+      expect(res.status).toBe(200);
+      expect(withoutReference(res.body)).toEqual({ error: false, data: true });
+      expect(list.map(orderOf)).toEqual([1, 2, 3]);
+      // the sibling parent's child, Y's and the unowned ones are where they were
+      expect(db.snapshot()).toEqual(afterReorder(before, list));
+      expect(ownerRow().updated_at).toBeDefined();
+    });
+    it.each(IN_X)("%s: a switched-off child is part of the set, and the order of a switched-off one is set too", async (who) => {
+      stored("lessonplans", "lessonplanid", EXTRA).lessonplanstatus = false;
+      expect((await send(who, "put", url(TX.lesson), body([KIDS[1], EXTRA, KIDS[0]]))).status).toBe(200);
+      expect([KIDS[1], EXTRA, KIDS[0]].map(orderOf)).toEqual([1, 2, 3]);
+    });
+    it.each(IN_X)("%s: a parent with no children takes an empty list and writes nothing", async (who) => {
+      const before = db.snapshot();
+      const res = await send(who, "put", url(EMPTY_PARENT), body([]));
+      expect(res.status).toBe(200);
+      expect(db.snapshot()).toEqual(before);
+    });
+    it.each(IN_X)("%s: Y's and an unowned parent answer as an absent one does, nothing written", async (who) => {
+      expect(await asAbsent(who, "put", (id) => r(url(id), body(ALL)), TY.lesson, TU.lesson)).toBe(404);
+    });
+    it.each(IN_X)("%s: the parent in the path is the one checked", async (who) => {
+      expect(await asAbsentPath(who, "put", (id) => r(url(id), body(ALL)), "lessonid", TX.lesson, TY.lesson)).toBe(404);
+    });
+    it.each(IN_X)("%s: a list holding Y's child or an unowned one is the 404 an absent child gets, the whole request refused, nothing written", async (who) => {
+      expect(await asAbsent(who, "put", (id) => r(url(TX.lesson), body([id, ...ALL])), TY.plan, TU.plan)).toBe(404);
+    });
+    it.each(IN_X)("%s: a partial list is refused with what is wrong counted, and nothing is written", async (who) => {
+      const res = await refuses(who, "put", url(TX.lesson), body([EXTRA, KIDS[0]]));
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "lessonplanids", message: "The list must hold every plan of this lesson, once each, and nothing else: 1 missing." }]);
+      const none = await refuses(who, "put", url(TX.lesson), body([]));
+      expect(none.status).toBe(400);
+      expect(none.body.fields).toEqual([{ field: "lessonplanids", message: "The list must hold every plan of this lesson, once each, and nothing else: 3 missing." }]);
+    });
+    it.each(IN_X)("%s: X's child of another parent is refused, with a left-out one counted too; nothing is written", async (who) => {
+      const res = await refuses(who, "put", url(TX.lesson), body([...ALL, OTHER_PARENT_KID]));
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "lessonplanids", message: "The list must hold every plan of this lesson, once each, and nothing else: 1 not in this lesson." }]);
+      const both = await refuses(who, "put", url(TX.lesson), body([EXTRA, OTHER_PARENT_KID, KIDS[0]]));
+      expect(both.status).toBe(400);
+      expect(both.body.fields).toEqual([{ field: "lessonplanids", message: "The list must hold every plan of this lesson, once each, and nothing else: 1 missing, 1 not in this lesson." }]);
+    });
+    it.each(IN_X)("%s: a repeated child is refused, nothing written", async (who) => {
+      for (const list of [[...ALL, EXTRA], [EXTRA, EXTRA, KIDS[0]]]) {
+        expect((await refuses(who, "put", url(TX.lesson), body(list))).status).toBe(400);
+      }
+    });
+    it.each(IN_X)("%s: a body that is not a list of ids, and a list of 501 ids, are refused, nothing written", async (who) => {
+      for (const bad of [{}, { lessonplanids: "x" }, { lessonplanids: ["not-an-id"] }, { lessonplanids: [EXTRA], extra: 1 }, { lessonplanids: null }, { lessonplanids: Array.from({ length: 501 }, (_, i) => uuid(900000 + i)) }]) {
+        expect((await refuses(who, "put", url(TX.lesson), bad)).status).toBe(400);
+      }
+      expect((await refuses(who, "put", url("not-an-id"), body(ALL))).status).toBe(400);
+    });
+    it("the routes beside it still answer: the order of one child by its number", async () => {
+      const res = await send("X's Organisation Admin", "put", `/lesson/plan/order/${TX.learning}/7`);
+      expect(res.status).toBe(200);
+      expect(Number(stored("lessonlearnings", "lessonlearningid", TX.learning).lessonlearningorder)).toBe(7);
+    });
+    it("a platform user not acting: any parent's children, an unowned parent's too", async () => {
+      expect((await send(NOT_ACTING, "put", url(TY.lesson), body([TY.plan]))).status).toBe(200);
+      expect((await send(NOT_ACTING, "put", url(TU.lesson), body([TU.plan]))).status).toBe(200);
+    });
+    it("a platform user not acting: a parent or a child that is not there is the 404 an absent one gets", async () => {
       expect((await refuses(NOT_ACTING, "put", url(MISSING), body([]))).status).toBe(404);
       expect((await refuses(NOT_ACTING, "put", url(TX.lesson), body([...ALL, MISSING]))).status).toBe(404);
     });

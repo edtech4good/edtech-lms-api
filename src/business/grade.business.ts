@@ -9,8 +9,10 @@ import {
   curriculums,
   grades,
   gradesAttributes,
+  levels,
   students,
 } from "../models/data-models/init-models";
+import { ValidationException } from "src/models/ValidationException";
 import { buildWhere } from "../services/util.service";
 import { OrgContext } from "src/decorators/org.decorator";
 import { andScope, findOwnedCurriculum, findOwnedGrade } from "./content-scope";
@@ -234,9 +236,19 @@ export class GradeBusiness {
       return null;
     }
   };
+  /**
+   * Soft-deletes a grade. A grade that still holds levels (switched-off ones too; deleted ones do not count) is refused
+   * with a 400 that names it and counts them, and nothing is written: its levels are deleted or moved first.
+   */
   deleteGrade = async (gradeid: string, user: LmsUserToken) => {
     const tempdt = await this.getGradeid(gradeid);
     if (tempdt) {
+      const held = await levels.count({ where: { gradeid: tempdt.gradeid, isdeleted: false } });
+      if (held > 0) {
+        throw new ValidationException([
+          { field: "gradeid", message: `${tempdt.gradename} still has ${held} ${held === 1 ? "level" : "levels"}. Delete or move ${held === 1 ? "it" : "them"} first.` },
+        ]);
+      }
       tempdt.isdeleted = true;
       tempdt.deleted_at = new Date();
       tempdt.deleted_by = user.lmsuserid;

@@ -81,3 +81,4 @@ export const updateorderlessonpracticequestion: RequestValidator = {
   }),
 };
 export const reorderlessonpractice: RequestValidator = reorderList("lessonid", "Lesson ID", "lessonpracticeids", "Lesson Practice IDs");
+export const reorderlessonpracticequestion: RequestValidator = reorderList("lessonpracticeid", "Lesson Practice ID", "lessonpracticequestionids", "Lesson Practice Question IDs");

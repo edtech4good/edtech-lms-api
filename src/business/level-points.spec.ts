@@ -58,6 +58,8 @@ describe("the grade's points follow the levels that are switched on", () => {
   });
 
   it("deleting a level lowers them, and a deleted level is not counted again by a later recompute", async () => {
+    // a level with a live lesson is refused, so its lesson goes first
+    db.tables.lessons.find((r) => r.lessonid === id(22))!.isdeleted = true;
     expect(await new LevelBusiness().deleteLevel(V2, user)).toBe(true);
     expect(points("grades", "gradeid", G1)).toBe(120);
     await new LevelBusiness().updateLevelPoints((await new LevelBusiness().getLevelid(V1))!);

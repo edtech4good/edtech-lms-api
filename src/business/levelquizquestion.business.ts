@@ -6,6 +6,7 @@ import { lessons, levelquizquestions, levelquizquestionsAttributes, levels, ques
 import { OrgContext } from 'src/decorators/org.decorator';
 import { touchRow } from './touch-content';
 import { andScope, findOwnedLevel, findOwnedLevelQuizQuestion } from './content-scope';
+import { reorderChildren } from "./reorder-children";
 import { LevelBusiness } from './level.business';
 
 /**
@@ -234,5 +235,35 @@ export class LevelQuizQuestionBusiness {
         } else {
             return false;
         }
+    };
+
+    /**
+     * Sets the order of a level's quiz questions to 1..n in the order given, in one call. A question is named by its link
+     * (`levelquizquestionid`). The level in the path is the caller's, or the 404 an absent one gets; the list must hold
+     * every question link of the level once each (reorder-children.ts), switched-off ones too. The links carry no edit
+     * time of their own: the level is stamped. The level's points do not change (the count of active questions does not).
+     */
+    reorderLevelQuizQuestions = async (levelid: string, levelquizquestionids: string[]) => {
+        if (this.org) {
+            await findOwnedLevel(this.org, levelid);
+        }
+        return reorderChildren(
+            this.org,
+            {
+                kind: 'levelquizquestion',
+                model: levelquizquestions,
+                idColumn: 'levelquizquestionid',
+                parentColumn: 'levelid',
+                orderColumn: 'levelquizquestionorder',
+                field: 'levelquizquestionids',
+                noun: 'question',
+                parentNoun: 'level',
+                softDelete: false,
+                noChildStamp: true,
+                owner: { model: levels, idColumn: 'levelid' },
+            },
+            levelid,
+            levelquizquestionids,
+        );
     };
 }

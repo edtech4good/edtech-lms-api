@@ -13,6 +13,7 @@ import {
 import { OrgContext } from "src/decorators/org.decorator";
 import { touchRow } from "./touch-content";
 import { andScope, findOwnedQuizQuestion, findOwnedQuiz } from "./content-scope";
+import { reorderChildren } from "./reorder-children";
 
 /**
  * Built with the caller's context, every read and write here is limited to the rows in scope (a row of another
@@ -243,5 +244,35 @@ export class LessonQuizQuestionBusiness {
     }
     const tempdt = await lessonquizquestions.count({ where: await andScope(this.org, "quizquestion", where) });
     return tempdt > 0;
+  };
+
+  /**
+   * Sets the order of a quiz's questions to 1..n in the order given, in one call. A question is named by its link
+   * (`lessonquizquestionid`). The quiz in the path is the caller's, or the 404 an absent one gets; the list must hold
+   * every question link of the quiz once each (reorder-children.ts). The links carry no edit time of their own: the
+   * quiz is stamped.
+   */
+  reorderLessonQuizQuestions = async (lessonquizid: string, lessonquizquestionids: string[]) => {
+    if (this.org) {
+      await findOwnedQuiz(this.org, lessonquizid);
+    }
+    return reorderChildren(
+      this.org,
+      {
+        kind: "quizquestion",
+        model: lessonquizquestions,
+        idColumn: "lessonquizquestionid",
+        parentColumn: "lessonquizid",
+        orderColumn: "lessonquizquestionorder",
+        field: "lessonquizquestionids",
+        noun: "question",
+        parentNoun: "quiz",
+        softDelete: false,
+        noChildStamp: true,
+        owner: { model: lessonquizzes, idColumn: "lessonquizid" },
+      },
+      lessonquizid,
+      lessonquizquestionids,
+    );
   };
 }
