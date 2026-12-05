@@ -205,6 +205,8 @@ export class LessonPracticeBusiness {
     updateLessonPractice = async (lessonpracticeid: string, lessonpractice: lessonpracticesAttributes, user: any) => {
         const tempdt = await this.getLessonPracticeid(lessonpracticeid);
         if (tempdt) {
+            // fewer points on a switched-on row that would leave the pass mark unreachable are refused before anything is set
+            if (lessonpractice.points !== undefined && tempdt.lessonpracticestatus && (lessonpractice.points ?? 10) < (tempdt.points ?? 0)) await new LessonBusiness().assertPointsChangeKeepsPassMark(tempdt.lessonid, { kind: "practice", id: tempdt.lessonpracticeid }, lessonpractice.points ?? 10, "lessonpracticeid", "practice");
             tempdt.lessonid = lessonpractice.lessonid;
             tempdt.lessonpracticename = lessonpractice.lessonpracticename;
             tempdt.lessonpracticedescription = lessonpractice.lessonpracticedescription;

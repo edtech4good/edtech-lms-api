@@ -26,7 +26,7 @@ import { OrgContext } from "src/decorators/org.decorator";
 import { andScope, findOwnedLesson, findOwnedLevel } from "./content-scope";
 import { ownersOfLevels } from "./row-owner";
 import { touchRow } from "./touch-content";
-import { assertPassMarkReachable, keepStepOn, reachablePoints, sharePoints } from "./lesson-reach";
+import { assertPassMarkReachable, keepStepOn, lessonPassMark, reachablePoints, sharePoints } from "./lesson-reach";
 
 /**
  * Built with the caller's context, every read and write here is limited to the lessons in scope (a lesson of another
@@ -207,7 +207,8 @@ export class LessonBusiness {
       const totalChanged = +totalPoints !== +tempdt.total_points;
       // a pass mark raised above what learners can reach is refused (a lesson learners do not see is not judged); a changed total shares
       // the whole total out over the switched-on rows again, so with any of them on it is all reachable
-      if ((passingPoints ?? 0) > (tempdt.passing_points ?? 0) && tempdt.lessonstatus) {
+      // (the mark that counts is the effective one: a pass mark of 0 means 80% of the total, so setting 0 can raise it)
+      if (lessonPassMark({ passing_points: passingPoints, total_points: totalPoints }) > lessonPassMark(tempdt) && tempdt.lessonstatus) {
         const rows = await this.switchedOnRows(tempdt.lessonid);
         const on = rows.learnings.length + rows.practices.length + rows.quizzes.length;
         const stored = reachablePoints([...rows.learnings, ...rows.practices, ...rows.quizzes].map((r) => r.points), totalPoints);
@@ -278,6 +279,12 @@ export class LessonBusiness {
   activateLesson = async (lessonid: string) => {
     const tempdt = await this.getLessonid(lessonid);
     if (tempdt) {
+      // a lesson goes live only when learners can reach its pass mark: refused before anything is written
+      if (!tempdt.lessonstatus) {
+        const rows = await this.switchedOnRows(tempdt.lessonid);
+        const reachable = reachablePoints([...rows.learnings, ...rows.practices, ...rows.quizzes].map((r) => r.points), tempdt.total_points);
+        assertPassMarkReachable({ lessonname: tempdt.lessonname, lessonstatus: true, isdeleted: tempdt.isdeleted, total_points: tempdt.total_points, passing_points: tempdt.passing_points }, reachable, "lessonid", "Lower the pass mark or switch on more of its content first.");
+      }
       tempdt.lessonstatus = true;
       tempdt.updated_at = new Date();
       await tempdt.save({ fields: ["lessonstatus", "updated_at"] });
@@ -417,12 +424,21 @@ export class LessonBusiness {
    * Refuses (400 on `field`) removing a switched-on row when what is left could not reach the pass mark. The remaining
    * switched-on rows share the whole total after the re-split a removal causes, so this only refuses when the last one goes.
    */
+  /** Refuses (400 on `field`) giving a switched-on row fewer points when what learners can earn would fall below the pass mark. */
+  assertPointsChangeKeepsPassMark = async (lessonid: string, row: { kind: "learning" | "practice" | "quiz"; id: string }, newPoints: number, field: string, step: "practice" | "quiz") => {
+    const ls = await this.getLessonid(lessonid);
+    if (!ls) return;
+    const rows = await this.switchedOnRows(lessonid, row);
+    const reachable = reachablePoints([...rows.learnings, ...rows.practices, ...rows.quizzes].map((r) => r.points).concat([newPoints]), ls.total_points);
+    assertPassMarkReachable(ls, reachable, field, `Lower the pass mark first, or keep this ${step}'s points.`);
+  };
+
   assertRemoveKeepsPassMark = async (lessonid: string, leaving: { kind: "learning" | "practice" | "quiz"; id: string }, field: string, step: "learning item" | "practice" | "quiz") => {
     const ls = await this.getLessonid(lessonid);
     if (!ls) return;
     const rows = await this.switchedOnRows(lessonid, leaving);
     const remaining = rows.learnings.length + rows.practices.length + rows.quizzes.length;
-    assertPassMarkReachable(ls, remaining > 0 ? reachablePoints([ls.total_points], ls.total_points) : 0, field, keepStepOn(step));
+    assertPassMarkReachable(ls, remaining > 0 ? reachablePoints([ls.total_points], ls.total_points) : 0, field, `Lower the pass mark first, or keep this ${step}.`);
   };
 
   getLearningPracticeQuizPoints = async (lessonid: string) => {

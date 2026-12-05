@@ -220,7 +220,7 @@ describe("a lesson's pass mark stays reachable", () => {
         const before = untouched();
         const res = await call("delete", `/lesson/practice/${PR1}`);
         expect(res.status).toBe(400);
-        expect(res.body.fields).toEqual([{ field: "lessonpracticeid", message: "មេរៀន ក would only give learners 0 points, below its pass mark of 80. Lower the pass mark first, or keep this practice on." }]);
+        expect(res.body.fields).toEqual([{ field: "lessonpracticeid", message: "មេរៀន ក would only give learners 0 points, below its pass mark of 80. Lower the pass mark first, or keep this practice." }]);
         expect(db.snapshot()).toEqual(before);
       });
       it.each([
@@ -231,7 +231,7 @@ describe("a lesson's pass mark stays reachable", () => {
         setStatus(t2, i2, false);
         const res = await call("delete", `${path}${rowid}`);
         expect(res.status).toBe(400);
-        expect(res.body.fields).toEqual([{ field, message: `មេរៀន ក would only give learners 0 points, below its pass mark of 80. Lower the pass mark first, or keep this ${step} on.` }]);
+        expect(res.body.fields).toEqual([{ field, message: `មេរៀន ក would only give learners 0 points, below its pass mark of 80. Lower the pass mark first, or keep this ${step}.` }]);
       });
       it("is allowed once the pass mark is not needed: a lesson that is switched off", async () => {
         setStatus("lessonlearnings", LN1, false);
@@ -244,6 +244,48 @@ describe("a lesson's pass mark stays reachable", () => {
         expect((await call("delete", `/lesson/practice/${PR2}`)).status).toBe(200);
         // removing a row is a structure change: the three switched-on rows share 100 again (33, 33 and the remainder to the quiz)
         expect(points([["lessonlearnings", LN1], ["lessonpractices", PR1], ["lessonquizzes", QZ1]])).toEqual([33, 33, 34]);
+      });
+    });
+
+    describe("switching a lesson back on", () => {
+      it("is refused on lessonid when its pass mark is out of reach, and the lesson stays off", async () => {
+        setLesson({ lessonstatus: false });
+        expect((await call("put", `/lesson/quiz/deactivate/${QZ1}`)).status).toBe(200);
+        const before = untouched();
+        const res = await call("put", `/lesson/activate/${L1}`);
+        expect(res.status).toBe(400);
+        expect(res.body.fields).toEqual([{ field: "lessonid", message: "មេរៀន ក would only give learners 60 points, below its pass mark of 80. Lower the pass mark or switch on more of its content first." }]);
+        expect(db.snapshot()).toEqual(before);
+      });
+      it("is allowed when the pass mark can be reached, and when the lesson is already on", async () => {
+        setLesson({ lessonstatus: false });
+        expect((await call("put", `/lesson/activate/${L1}`)).status).toBe(200);
+        expect(rowOf("lessons", L1).lessonstatus).toBe(true);
+        setStatus("lessonquizzes", QZ1, false);
+        expect((await call("put", `/lesson/activate/${L1}`)).status).toBe(200);
+      });
+    });
+
+    describe("the old full save of a practice or quiz", () => {
+      const body = (table: string, points: number) =>
+        table === "practice"
+          ? { lessonid: L1, lessonpracticename: "ការអនុវត្ត ១", lessonpracticedescription: "d", points }
+          : { lessonid: L1, lessonquizname: "សំណួរ ១", lessonquizdescription: "d", points };
+      it.each([["practice", PR1, "lessonpracticeid"], ["quiz", QZ1, "lessonquizid"]] as const)("a %s given fewer points that leave the pass mark out of reach is refused, and nothing changes", async (kind, rowid, field) => {
+        const before = untouched();
+        const res = await call("put", `/lesson/${kind}/${rowid}`, body(kind, 10));
+        expect(res.status).toBe(400);
+        expect(res.body.fields).toEqual([{ field, message: `មេរៀន ក would only give learners 70 points, below its pass mark of 80. Lower the pass mark first, or keep this ${kind}'s points.` }]);
+        expect(db.snapshot()).toEqual(before);
+      });
+      it.each([["practice", PR1, "lessonpractices"], ["quiz", QZ1, "lessonquizzes"]] as const)("a %s may lose points while the mark stays reachable, and may gain any", async (kind, rowid, table) => {
+        expect((await call("put", `/lesson/${kind}/${rowid}`, body(kind, 20))).status).toBe(200);
+        expect(rowOf(table, rowid).points).toBe(20);
+        expect((await call("put", `/lesson/${kind}/${rowid}`, body(kind, 90))).status).toBe(200);
+      });
+      it("a switched-off practice may lose points", async () => {
+        setStatus("lessonpractices", PR1, false);
+        expect((await call("put", `/lesson/practice/${PR1}`, body("practice", 0))).status).toBe(200);
       });
     });
 
@@ -286,9 +328,27 @@ describe("a lesson's pass mark stays reachable", () => {
         expect((await call("patch", `/lesson/${L1}`, { total_points: 200, passing_points: 190 })).status).toBe(200);
         expect(points([["lessonlearnings", LN1], ["lessonquizzes", QZ1]])).toEqual([100, 100]);
       });
+      it("a pass mark of 0 means 80% of the total, so setting 0 is judged on 80: refused when only 60 can be earned", async () => {
+        // the shape of an imported lesson with a pass mark of 60 and one practice off
+        setLesson({ passing_points: 60 });
+        const before = untouched();
+        const res = await call("patch", `/lesson/${L1}`, { passing_points: 0 });
+        expect(res.status).toBe(400);
+        expect(res.body.fields).toEqual([{ field: "passing_points", message: "មេរៀន ក would only give learners 60 points, below its pass mark of 80. Lower the pass mark, or switch on more of its content." }]);
+        expect(db.snapshot()).toEqual(before);
+      });
+      it("setting 0 is allowed when 80% of the total can be earned", async () => {
+        setLesson({ passing_points: 60 });
+        setStatus("lessonpractices", PR1, true);
+        expect((await call("patch", `/lesson/${L1}`, { passing_points: 0 })).status).toBe(200);
+      });
+      it("a raised total with a pass mark of 0 is judged on the re-split total and is allowed", async () => {
+        expect((await call("patch", `/lesson/${L1}`, { total_points: 200 })).status).toBe(200);
+      });
       it("with no switched-on row at all, any raised pass mark is refused (0 points are reachable)", async () => {
         setStatus("lessonlearnings", LN1, false);
         setStatus("lessonquizzes", QZ1, false);
+        setLesson({ passing_points: 5 });
         const res = await call("patch", `/lesson/${L1}`, { passing_points: 10 });
         expect(res.status).toBe(400);
         expect(res.body.fields[0].message).toBe("មេរៀន ក would only give learners 0 points, below its pass mark of 10. Lower the pass mark, or switch on more of its content.");
