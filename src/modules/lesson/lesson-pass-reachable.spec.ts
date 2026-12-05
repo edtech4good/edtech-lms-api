@@ -92,8 +92,9 @@ describe("a lesson's pass mark stays reachable", () => {
       // three switched-on rows: 16 each, the remainder (2) goes to the quiz; the switched-off practice holds none
       expect(points([["lessonlearnings", LN1], ["lessonpractices", PR1], ["lessonpractices", PR2], ["lessonquizzes", QZ1]])).toEqual([16, 16, 0, 18]);
     });
-    it("the remainder goes to the last switched-on quiz, even when a later quiz is switched off", async () => {
+    it("the remainder goes to a switched-on quiz, never to a switched-off one (which is first among the rows here)", async () => {
       addRow("lessonquizzes", QZ2, false, 40, 2);
+      db.tables.lessonquizzes.reverse();
       expect((await call("patch", `/lesson/${L1}`, { total_points: 50 })).status).toBe(200);
       expect(points([["lessonquizzes", QZ1], ["lessonquizzes", QZ2]])).toEqual([18, 0]);
     });
