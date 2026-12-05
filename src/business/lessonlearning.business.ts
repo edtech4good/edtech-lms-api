@@ -93,7 +93,8 @@ export class LessonLearningBusiness {
     const ln = await lessonlearnings.create(lessonlearning);
     const lessonbusiness = new LessonBusiness();
     await lessonbusiness.updatelearningpracticequiz(lessonlearning.lessonid);
-    return ln;
+    // the row as the re-split left it (its points are its share)
+    return (await ln.reload()) ?? ln;
   };
   getLessonLearningbyid = async (lessonlearningid: string) => {
     if (this.org) {
@@ -371,7 +372,7 @@ export class LessonLearningBusiness {
     );
     if (lastlearning) {
       lastlearning.points += points;
-      lastlearning.save({ fields: ["points"] });
+      await lastlearning.save({ fields: ["points"] });
       lesson.learning_points += points;
       lesson.save({ fields: ["learning_points"] });
     }

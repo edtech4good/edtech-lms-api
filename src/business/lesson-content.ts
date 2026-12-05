@@ -9,7 +9,7 @@ import { lessonquizquestions } from "src/models/data-models/lessonquizquestions"
 import { lessonquizzes } from "src/models/data-models/lessonquizzes";
 import { levels } from "src/models/data-models/levels";
 import { questions } from "src/models/data-models/questions";
-import { findOwnedLesson } from "./content-scope";
+import { andScope, findOwnedLesson } from "./content-scope";
 
 /** A question as a practice or a quiz lists it: the link, then what the question says about itself. */
 export interface LessonContentQuestion {
@@ -124,12 +124,13 @@ export const readLessonContent = async (org: OrgContext, lessonid: string): Prom
   const [questionRows, documentRows] = await Promise.all([
     questionIds.length > 0
       ? questions.findAll({
-          where: { questionid: { [Op.in]: questionIds } },
+          // a question of another organisation (or an unowned one) is read as one that is not there: its link is still listed
+          where: await andScope(org, "question", { questionid: { [Op.in]: questionIds } }),
           attributes: ["questionid", "questionidentifier", "questiontext", "templatetypeid", "questionstatus", "isdeleted"],
         })
       : [],
     documentIds.length > 0
-      ? documents.findAll({ where: { documentid: { [Op.in]: documentIds } }, attributes: ["documentid", "documentname", "documenttitle", "documenttypeid"] })
+      ? documents.findAll({ where: await andScope(org, "document", { documentid: { [Op.in]: documentIds } }), attributes: ["documentid", "documentname", "documenttitle", "documenttypeid"] })
       : [],
   ]);
   const questionById = new Map(questionRows.map((q) => [q.questionid, q]));

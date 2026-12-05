@@ -7,6 +7,9 @@ import { ORGANISATION_ADMIN_PERMISSIONS_20261002 } from "src/db/frozen/organisat
 import { GlobalExceptionFilter } from "src/filters/global-exception.filter";
 import { Role } from "src/models/enums";
 import { questions } from "src/models/data-models/questions";
+import { lessonlearnings } from "src/models/data-models/lessonlearnings";
+import { lessonpractices } from "src/models/data-models/lessonpractices";
+import { lessonquizzes } from "src/models/data-models/lessonquizzes";
 import { documents } from "src/models/data-models/documents";
 import { JwtAccessStrategy } from "src/services/auth.strategy";
 import { dbinstance } from "src/services/dbservice";
@@ -231,6 +234,42 @@ describe("the lesson page's routes", () => {
       expect(res.body.data).toMatchObject({ lessonplanname: "ផែនការ ៣", lessonid: L1, documentid: D5 });
       expect(db.createdIn("lessonplans")[0].lessonplanid).toBe(res.body.data.lessonplanid);
     });
+    it("a create answers with the row after the points were shared out: its points are its stored share", async () => {
+      const practice = await call("post", `/lesson/practice/${L1}`, { lessonpracticename: "ការអនុវត្ត ៣", lessonpracticedescription: "d", lessonpracticeorder: 3, points: 10 });
+      expect(practice.body.data.points).toBe(rowOf("lessonpractices", "lessonpracticeid", practice.body.data.lessonpracticeid).points);
+      const quiz = await call("post", `/lesson/quiz/${L1}`, { lessonquizname: "សំណួរ ៣", lessonquizdescription: "d", lessonquizorder: 3, points: 10 });
+      expect(quiz.body.data.points).toBe(rowOf("lessonquizzes", "lessonquizid", quiz.body.data.lessonquizid).points);
+      const D6 = id(26);
+      db.add("documents", { documentid: D6, documentname: "d6.mp4", documenttypeid: 2, organisationid: X, documenttags: [] });
+      const learning = await call("post", `/lesson/learning/${L1}`, { documentid: D6, lessonlearningname: "ការរៀន ៣", lessonlearningdescription: "d", lessonlearningorder: 3 });
+      expect(learning.body.data.points).toBe(rowOf("lessonlearnings", "lessonlearningid", learning.body.data.lessonlearningid).points);
+      // none kept the posted 10: seven rows share 100 points (14 each) when the practice is added, nine (11 each) when the item is
+      expect([practice.body.data.points, learning.body.data.points]).toEqual([14, 11]);
+    });
+    it.each([
+      ["practice", lessonpractices, "lessonpracticeid", `/lesson/practice/${L1}`, { lessonpracticename: "ការអនុវត្ត ៣", lessonpracticedescription: "d", lessonpracticeorder: 3, points: 10 }],
+      ["quiz", lessonquizzes, "lessonquizid", `/lesson/quiz/${L1}`, { lessonquizname: "សំណួរ ៣", lessonquizdescription: "d", lessonquizorder: 3, points: 10 }],
+      ["learning item", lessonlearnings, "lessonlearningid", `/lesson/learning/${L1}`, { documentid: id(27), lessonlearningname: "ការរៀន ៣", lessonlearningdescription: "d", lessonlearningorder: 3 }],
+    ] as const)("a created %s that a model hands back as it was written (before the re-split) is read again before it is returned", async (_kind, model, key, path, body) => {
+      db.add("documents", { documentid: id(27), documentname: "d7.mp4", documenttypeid: 2, organisationid: X, documenttags: [] });
+      const table = ({ lessonpracticeid: "lessonpractices", lessonquizid: "lessonquizzes", lessonlearningid: "lessonlearnings" } as const)[key];
+      const original = (model.create as unknown as jest.Mock).getMockImplementation() as (a: Record<string, unknown>) => Promise<unknown>;
+      (model.create as unknown as jest.Mock).mockImplementation(async (attrs: Record<string, unknown>) => {
+        await original(attrs);
+        const stored = db.tables[table].find((r) => r[key] === attrs[key])!;
+        const stale: Record<string, unknown> = {
+          ...attrs,
+          reload: async () => Object.assign(stale, stored),
+          toJSON: () => ({ ...stale, reload: undefined, toJSON: undefined }),
+        };
+        return stale;
+      });
+      const res = await call("post", path, body);
+      expect(res.status).toBe(200);
+      const stored = db.tables[table].find((r) => r[key] === res.body.data[key])!;
+      expect(res.body.data.points).toBe(stored.points);
+      expect(res.body.data.points).not.toBe(10);
+    });
     it("POST /question/create returns the new question with its id", async () => {
       const res = await call("post", "/question/create", { questionidentifier: "សំណួរ-101", questiontext: "សួស្តី", templatetypeid: 1, questioncorrectvalue: 1 });
       expect(res.status).toBe(200);
@@ -454,6 +493,22 @@ describe("the lesson page's routes", () => {
       const own = await call("get", `/lesson/content/${LY}`, undefined, asY);
       expect(own.status).toBe(200);
       expect(own.body.data.learnings.map((x: { lessonlearningid: string }) => x.lessonlearningid)).toEqual([LNY]);
+    });
+    it("GET /lesson/content/:lessonid shows no text or title of a question or document another organisation owns, and still lists the link", async () => {
+      const QF = id(71);
+      const DF = id(72);
+      db.add("questions", { questionid: QF, organisationid: Y, questionidentifier: "foreign-q", questiontext: "Other organisation text", templatetypeid: 1, questionstatus: true });
+      db.add("documents", { documentid: DF, documentname: "foreign.pdf", documenttitle: "Other organisation title", documenttypeid: 1, organisationid: Y, documenttags: [] });
+      const LF = id(73);
+      db.add("lessonpracticequestions", { lessonpracticequestionid: LF, lessonpracticeid: PR2, questionid: QF, lessonpracticequestionorder: 1, lessonpracticequestionstatus: true });
+      rowOf("lessonplans", "lessonplanid", PL1).documentid = DF;
+      const res = await call("get", `/lesson/content/${L1}`);
+      expect(res.status).toBe(200);
+      expect(res.body.data.practices[1].questions).toEqual([
+        { id: LF, questionid: QF, status: true, order: 1, questionidentifier: null, questiontext: null, templatetypeid: null, questionstatus: null, isdeleted: null },
+      ]);
+      expect(res.body.data.plans[0]).toMatchObject({ lessonplanid: PL1, documentid: DF, documentname: null, documenttitle: null, documenttypeid: null });
+      expect(JSON.stringify(res.body)).not.toMatch(/Other organisation|foreign/);
     });
     it("GET /lesson/content/:lessonid: a lesson that is deleted is 404, and an id that is not an id is 400", async () => {
       rowOf("lessons", "lessonid", L2).isdeleted = true;

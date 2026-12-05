@@ -25,7 +25,8 @@ export class LessonQuizBusiness {
         const lsq = await lessonquizzes.create(lessonquiz);
         const lessonbusiness = new LessonBusiness();
         await lessonbusiness.updatelearningpracticequiz(lessonquiz.lessonid);
-        return lsq;
+        // the row as the re-split left it (its points are its share)
+        return (await lsq.reload()) ?? lsq;
     };
     getLessonQuizbyid = async (lessonquizid: string) => {
         if (this.org) {
@@ -231,7 +232,7 @@ export class LessonQuizBusiness {
         );
         if (lastquiz) {
             lastquiz.points += points;
-            lastquiz.save({ fields: ["points"] });
+            await lastquiz.save({ fields: ["points"] });
             lesson.quizzes_points += points;
             lesson.save({ fields: ["quizzes_points"] });
         }

@@ -25,7 +25,8 @@ export class LessonPracticeBusiness {
         const lsp = await lessonpractices.create(lessonpractice);
         const lessonbusiness = new LessonBusiness();
         await lessonbusiness.updatelearningpracticequiz(lessonpractice.lessonid);
-        return lsp;
+        // the row as the re-split left it (its points are its share)
+        return (await lsp.reload()) ?? lsp;
     };
     getLessonPracticebyid = async (lessonpracticeid: string) => {
         if (this.org) {
@@ -231,7 +232,7 @@ export class LessonPracticeBusiness {
         );
         if (lastpractice) {
             lastpractice.points += points;
-            lastpractice.save({ fields: ["points"] });
+            await lastpractice.save({ fields: ["points"] });
             lesson.practices_points += points;
             lesson.save({ fields: ["practices_points"] });
         }
