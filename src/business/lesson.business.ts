@@ -26,6 +26,7 @@ import { OrgContext } from "src/decorators/org.decorator";
 import { andScope, findOwnedLesson, findOwnedLevel } from "./content-scope";
 import { ownersOfLevels } from "./row-owner";
 import { touchRow } from "./touch-content";
+import { assertPassMarkReachable, keepStepOn, lessonPassMark, reachablePoints, sharePoints } from "./lesson-reach";
 
 /**
  * Built with the caller's context, every read and write here is limited to the lessons in scope (a lesson of another
@@ -204,6 +205,22 @@ export class LessonBusiness {
       // the points are shared out over the lesson's rows again only when the total itself changes: a save of the name, the
       // description, the pass mark, the order or the level keeps every row's stored points
       const totalChanged = +totalPoints !== +tempdt.total_points;
+      // a pass mark raised above what learners can reach is refused (a lesson learners do not see is not judged); a changed total shares
+      // the whole total out over the switched-on rows again, so with any of them on it is all reachable
+      // (the mark that counts is the effective one: a pass mark of 0 means 80% of the total, so setting 0 can raise it)
+      if (lessonPassMark({ passing_points: passingPoints, total_points: totalPoints }) > lessonPassMark(tempdt) && tempdt.lessonstatus) {
+        const rows = await this.switchedOnRows(tempdt.lessonid);
+        const on = rows.learnings.length + rows.practices.length + rows.quizzes.length;
+        const stored = reachablePoints([...rows.learnings, ...rows.practices, ...rows.quizzes].map((r) => r.points), totalPoints);
+        const reachable = totalChanged ? reachablePoints([totalPoints], totalPoints) : stored;
+        // a lesson with no switched-on row cannot be completed whatever its pass mark, so nothing is judged until it has one
+        if (on > 0) assertPassMarkReachable(
+          { lessonname: lesson.lessonname ?? tempdt.lessonname, lessonstatus: tempdt.lessonstatus, isdeleted: tempdt.isdeleted, total_points: totalPoints, passing_points: passingPoints },
+          reachable,
+          "passing_points",
+          "Lower the pass mark, or switch on more of its content.",
+        );
+      }
       // a grade a learner can see keeps more than 0 points: refused before anything is written (judged on the grade that is left)
       if (tempdt.lessonstatus) await this.assertLessonEditKeepsGradePoints(tempdt, lesson.levelid, totalPoints);
       tempdt.lessonname = lesson.lessonname;
@@ -263,6 +280,13 @@ export class LessonBusiness {
   activateLesson = async (lessonid: string) => {
     const tempdt = await this.getLessonid(lessonid);
     if (tempdt) {
+      // a lesson goes live only when learners can reach its pass mark: refused before anything is written
+      if (!tempdt.lessonstatus) {
+        const rows = await this.switchedOnRows(tempdt.lessonid);
+        const reachable = reachablePoints([...rows.learnings, ...rows.practices, ...rows.quizzes].map((r) => r.points), tempdt.total_points);
+        // a lesson with no switched-on row cannot be completed whatever its pass mark, so nothing is judged until it has one
+        if (rows.learnings.length + rows.practices.length + rows.quizzes.length > 0) assertPassMarkReachable({ lessonname: tempdt.lessonname, lessonstatus: true, isdeleted: tempdt.isdeleted, total_points: tempdt.total_points, passing_points: tempdt.passing_points }, reachable, "lessonid", "Lower the pass mark or switch on more of its content first.");
+      }
       tempdt.lessonstatus = true;
       tempdt.updated_at = new Date();
       await tempdt.save({ fields: ["lessonstatus", "updated_at"] });
@@ -371,17 +395,66 @@ export class LessonBusiness {
     }
   };
 
+  /** The lesson's switched-on, not-deleted rows of each kind; `leaving` is a row that is about to be switched off or removed. */
+  private switchedOnRows = async (lessonid: string, leaving?: { kind: "learning" | "practice" | "quiz"; id: string }) => {
+    const live = { lessonid, deleted_at: { [Op.is]: null as any } };
+    const [learnings, practices, quizzes] = await Promise.all([
+      lessonlearnings.findAll({ where: { ...live, lessonlearningstatus: true } }),
+      lessonpractices.findAll({ where: { ...live, lessonpracticestatus: true } }),
+      lessonquizzes.findAll({ where: { ...live, lessonquizstatus: true } }),
+    ]);
+    return {
+      learnings: learnings.filter((r) => !(leaving?.kind === "learning" && r.lessonlearningid === leaving.id)),
+      practices: practices.filter((r) => !(leaving?.kind === "practice" && r.lessonpracticeid === leaving.id)),
+      quizzes: quizzes.filter((r) => !(leaving?.kind === "quiz" && r.lessonquizid === leaving.id)),
+    };
+  };
+
+  /**
+   * Refuses (400 on `field`) switching a row off when the points of the lesson's other switched-on rows would no longer reach
+   * its pass mark. Nothing is refused for a lesson that is switched off or deleted.
+   */
+  assertSwitchOffKeepsPassMark = async (lessonid: string, leaving: { kind: "learning" | "practice" | "quiz"; id: string }, field: string, step: "learning item" | "practice" | "quiz") => {
+    const ls = await this.getLessonid(lessonid);
+    if (!ls) return;
+    const rows = await this.switchedOnRows(lessonid, leaving);
+    const reachable = reachablePoints([...rows.learnings, ...rows.practices, ...rows.quizzes].map((r) => r.points), ls.total_points);
+    assertPassMarkReachable(ls, reachable, field, keepStepOn(step));
+  };
+
+  /**
+   * Refuses (400 on `field`) removing a switched-on row when what is left could not reach the pass mark. The remaining
+   * switched-on rows share the whole total after the re-split a removal causes, so this only refuses when the last one goes.
+   */
+  /** Refuses (400 on `field`) giving a switched-on row fewer points when what learners can earn would fall below the pass mark. */
+  assertPointsChangeKeepsPassMark = async (lessonid: string, row: { kind: "learning" | "practice" | "quiz"; id: string }, newPoints: number, field: string, step: "practice" | "quiz") => {
+    const ls = await this.getLessonid(lessonid);
+    if (!ls) return;
+    const rows = await this.switchedOnRows(lessonid, row);
+    const reachable = reachablePoints([...rows.learnings, ...rows.practices, ...rows.quizzes].map((r) => r.points).concat([newPoints]), ls.total_points);
+    assertPassMarkReachable(ls, reachable, field, `Lower the pass mark first, or keep this ${step}'s points.`);
+  };
+
+  assertRemoveKeepsPassMark = async (lessonid: string, leaving: { kind: "learning" | "practice" | "quiz"; id: string }, field: string, step: "learning item" | "practice" | "quiz") => {
+    const ls = await this.getLessonid(lessonid);
+    if (!ls) return;
+    const rows = await this.switchedOnRows(lessonid, leaving);
+    const remaining = rows.learnings.length + rows.practices.length + rows.quizzes.length;
+    assertPassMarkReachable(ls, remaining > 0 ? reachablePoints([ls.total_points], ls.total_points) : 0, field, `Lower the pass mark first, or keep this ${step}.`);
+  };
+
   getLearningPracticeQuizPoints = async (lessonid: string) => {
     const ls = await new LessonBusiness().getLessonid(lessonid);
     if(!ls) throw new ApiError(ErrorCode.NOT_FOUND, "That lesson doesn't exist.");
+    // only the switched-on rows share the total: a switched-off row is hidden from learners and holds none of it
     const learnings = await lessonlearnings.count({
-      where: { lessonid, deleted_at: { [Op.is]: null as any } },
+      where: { lessonid, lessonlearningstatus: true, deleted_at: { [Op.is]: null as any } },
     });
     const practices = await lessonpractices.count({
-      where: { lessonid, deleted_at: { [Op.is]: null as any } },
+      where: { lessonid, lessonpracticestatus: true, deleted_at: { [Op.is]: null as any } },
     });
     const quizzes = await lessonquizzes.count({
-      where: { lessonid, deleted_at: { [Op.is]: null as any } },
+      where: { lessonid, lessonquizstatus: true, deleted_at: { [Op.is]: null as any } },
     });
     return { ls, learnings, practices, quizzes}
   };
@@ -389,7 +462,7 @@ export class LessonBusiness {
   getpoints = async (lessonid: string) => {
     const { ls, learnings, practices, quizzes} = await this.getLearningPracticeQuizPoints(lessonid);
     const numbercomponents = learnings + practices + quizzes;
-    const points = numbercomponents != 0 ? Math.floor(ls.total_points/numbercomponents) : 0;
+    const { points } = sharePoints(ls.total_points, { learnings, practices, quizzes });
     return { ls, learnings, practices, quizzes, points, numbercomponents};
   }
 

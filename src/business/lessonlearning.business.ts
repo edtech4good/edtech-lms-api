@@ -198,6 +198,8 @@ export class LessonLearningBusiness {
   deleteLessonLearning = async (lessonlearningid: string) => {
     const tempdt = await this.getLessonLearningid(lessonlearningid);
     if (tempdt) {
+      // removing the last switched-on row learners can earn from would leave the pass mark unreachable: refused before anything is deleted
+      if (tempdt.lessonlearningstatus) await new LessonBusiness().assertRemoveKeepsPassMark(tempdt.lessonid, { kind: "learning", id: tempdt.lessonlearningid }, "lessonlearningid", "learning item");
       await tempdt.destroy();
       await touchRow(lessons, { lessonid: tempdt.lessonid });
       const lessonbusiness = new LessonBusiness();
@@ -211,9 +213,12 @@ export class LessonLearningBusiness {
   activateLessonLearning = async (lessonlearningid: string) => {
     const tempdt = await this.getLessonLearningid(lessonlearningid);
     if (tempdt) {
+      // a switched-off row that comes back with no points of its own is in effect added back: the points are shared out again (a row that still holds points keeps them)
+      const heldNone = !tempdt.points && !tempdt.lessonlearningstatus;
       tempdt.lessonlearningstatus = true;
       await tempdt.save({ fields: ["lessonlearningstatus"] });
       await touchRow(lessons, { lessonid: tempdt.lessonid });
+      if (heldNone) await new LessonBusiness().updatelearningpracticequiz(tempdt.lessonid);
       return true;
     } else {
       return false;
@@ -310,6 +315,8 @@ export class LessonLearningBusiness {
   deactivateLessonLearning = async (lessonlearningid: string) => {
     const tempdt = await this.getLessonLearningid(lessonlearningid);
     if (tempdt) {
+      // a row that learners earn from stays on when switching it off would leave the pass mark unreachable: refused before anything is written
+      if (tempdt.lessonlearningstatus) await new LessonBusiness().assertSwitchOffKeepsPassMark(tempdt.lessonid, { kind: "learning", id: tempdt.lessonlearningid }, "lessonlearningid", "learning item");
       tempdt.lessonlearningstatus = false;
       await tempdt.save({ fields: ["lessonlearningstatus"] });
       await touchRow(lessons, { lessonid: tempdt.lessonid });
@@ -357,16 +364,15 @@ export class LessonLearningBusiness {
   };
 
   updatealllearningpoints = async (lessonid: string, points: number = 0) => {
-    await lessonlearnings.update(
-      { points },
-      { where: { lessonid }}
-    );
+    // the switched-on items hold the share; a switched-off item holds none
+    await lessonlearnings.update({ points }, { where: { lessonid, lessonlearningstatus: true } });
+    await lessonlearnings.update({ points: 0 }, { where: { lessonid, lessonlearningstatus: false } });
   }
 
   updatelearningleftpoints = async (lesson: lessons, points: number = 0) => {
     const lastlearning = await lessonlearnings.findOne(
       { 
-        where: { lessonid: lesson.lessonid },
+        where: { lessonid: lesson.lessonid, lessonlearningstatus: true, deleted_at: { [Op.is]: null as any } },
         order: [ [ 'lessonlearningorder', 'DESC' ]],
       },
     );
