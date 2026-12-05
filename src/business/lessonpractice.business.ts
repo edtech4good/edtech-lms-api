@@ -124,6 +124,8 @@ export class LessonPracticeBusiness {
                     { field: "lessonpracticeid", message: `${tempdt.lessonpracticename} still has ${held} ${held === 1 ? "question" : "questions"}. Remove ${held === 1 ? "it" : "them"} first.` },
                 ]);
             }
+            // removing the last switched-on row learners can earn from would leave the pass mark unreachable: refused before anything is deleted
+            if (tempdt.lessonpracticestatus) await new LessonBusiness().assertRemoveKeepsPassMark(tempdt.lessonid, { kind: "practice", id: tempdt.lessonpracticeid }, "lessonpracticeid", "practice");
             await tempdt.destroy();
             await touchRow(lessons, { lessonid: tempdt.lessonid });
             const lessonbusiness = new LessonBusiness();
@@ -137,9 +139,12 @@ export class LessonPracticeBusiness {
     activateLessonPractice = async (lessonpracticeid: string) => {
         const tempdt = await this.getLessonPracticeid(lessonpracticeid);
         if (tempdt) {
+            // a switched-off row that comes back with no points of its own is in effect added back: the points are shared out again (a row that still holds points keeps them)
+            const heldNone = !tempdt.points && !tempdt.lessonpracticestatus;
             tempdt.lessonpracticestatus = true;
             await tempdt.save({ fields: ['lessonpracticestatus'] });
             await touchRow(lessons, { lessonid: tempdt.lessonid });
+            if (heldNone) await new LessonBusiness().updatelearningpracticequiz(tempdt.lessonid);
             return true;
         } else {
             return false;
@@ -161,6 +166,8 @@ export class LessonPracticeBusiness {
     deactivateLessonPractice = async (lessonpracticeid: string) => {
         const tempdt = await this.getLessonPracticeid(lessonpracticeid);
         if (tempdt) {
+            // a row that learners earn from stays on when switching it off would leave the pass mark unreachable: refused before anything is written
+            if (tempdt.lessonpracticestatus) await new LessonBusiness().assertSwitchOffKeepsPassMark(tempdt.lessonid, { kind: "practice", id: tempdt.lessonpracticeid }, "lessonpracticeid", "practice");
             tempdt.lessonpracticestatus = false;
             await tempdt.save({ fields: ['lessonpracticestatus'] });
             await touchRow(lessons, { lessonid: tempdt.lessonid });
@@ -198,6 +205,8 @@ export class LessonPracticeBusiness {
     updateLessonPractice = async (lessonpracticeid: string, lessonpractice: lessonpracticesAttributes, user: any) => {
         const tempdt = await this.getLessonPracticeid(lessonpracticeid);
         if (tempdt) {
+            // fewer points on a switched-on row that would leave the pass mark unreachable are refused before anything is set
+            if (lessonpractice.points !== undefined && tempdt.lessonpracticestatus && (lessonpractice.points ?? 10) < (tempdt.points ?? 0)) await new LessonBusiness().assertPointsChangeKeepsPassMark(tempdt.lessonid, { kind: "practice", id: tempdt.lessonpracticeid }, lessonpractice.points ?? 10, "lessonpracticeid", "practice");
             tempdt.lessonid = lessonpractice.lessonid;
             tempdt.lessonpracticename = lessonpractice.lessonpracticename;
             tempdt.lessonpracticedescription = lessonpractice.lessonpracticedescription;
@@ -217,16 +226,15 @@ export class LessonPracticeBusiness {
     };
 
     updateallpracticespoints = async (lessonid: string, points: number = 0) => {
-        await lessonpractices.update(
-          { points },
-          { where: { lessonid }}
-        );
+        // the switched-on practices hold the share; a switched-off practice holds none
+        await lessonpractices.update({ points }, { where: { lessonid, lessonpracticestatus: true } });
+        await lessonpractices.update({ points: 0 }, { where: { lessonid, lessonpracticestatus: false } });
       }
 
     updatepracticeleftpoints = async (lesson: lessons, points: number = 0) => {
         const lastpractice = await lessonpractices.findOne(
           { 
-            where: { lessonid: lesson.lessonid },
+            where: { lessonid: lesson.lessonid, lessonpracticestatus: true, deleted_at: { [Op.is]: null as any } },
             order: [ [ 'lessonpracticeorder', 'DESC' ]],
           },
         );

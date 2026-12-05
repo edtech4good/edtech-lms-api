@@ -124,6 +124,8 @@ export class LessonQuizBusiness {
                     { field: "lessonquizid", message: `${tempdt.lessonquizname} still has ${held} ${held === 1 ? "question" : "questions"}. Remove ${held === 1 ? "it" : "them"} first.` },
                 ]);
             }
+            // removing the last switched-on row learners can earn from would leave the pass mark unreachable: refused before anything is deleted
+            if (tempdt.lessonquizstatus) await new LessonBusiness().assertRemoveKeepsPassMark(tempdt.lessonid, { kind: "quiz", id: tempdt.lessonquizid }, "lessonquizid", "quiz");
             await tempdt.destroy();
             await touchRow(lessons, { lessonid: tempdt.lessonid });
             const lessonbusiness = new LessonBusiness();
@@ -137,9 +139,12 @@ export class LessonQuizBusiness {
     activateLessonQuiz = async (lessonquizid: string) => {
         const tempdt = await this.getLessonQuizid(lessonquizid);
         if (tempdt) {
+            // a switched-off row that comes back with no points of its own is in effect added back: the points are shared out again (a row that still holds points keeps them)
+            const heldNone = !tempdt.points && !tempdt.lessonquizstatus;
             tempdt.lessonquizstatus = true;
             await tempdt.save({ fields: ['lessonquizstatus'] });
             await touchRow(lessons, { lessonid: tempdt.lessonid });
+            if (heldNone) await new LessonBusiness().updatelearningpracticequiz(tempdt.lessonid);
             return true;
         } else {
             return false;
@@ -161,6 +166,8 @@ export class LessonQuizBusiness {
     deactivateLessonQuiz = async (lessonquizid: string) => {
         const tempdt = await this.getLessonQuizid(lessonquizid);
         if (tempdt) {
+            // a row that learners earn from stays on when switching it off would leave the pass mark unreachable: refused before anything is written
+            if (tempdt.lessonquizstatus) await new LessonBusiness().assertSwitchOffKeepsPassMark(tempdt.lessonid, { kind: "quiz", id: tempdt.lessonquizid }, "lessonquizid", "quiz");
             tempdt.lessonquizstatus = false;
             await tempdt.save({ fields: ['lessonquizstatus'] });
             await touchRow(lessons, { lessonid: tempdt.lessonid });
@@ -198,6 +205,8 @@ export class LessonQuizBusiness {
     updateLessonQuiz = async (lessonquizid: string, lessonquiz: lessonquizzesAttributes, user: any) => {
         const tempdt = await this.getLessonQuizid(lessonquizid);
         if (tempdt) {
+            // fewer points on a switched-on row that would leave the pass mark unreachable are refused before anything is set
+            if (lessonquiz.points !== undefined && tempdt.lessonquizstatus && (lessonquiz.points ?? 10) < (tempdt.points ?? 0)) await new LessonBusiness().assertPointsChangeKeepsPassMark(tempdt.lessonid, { kind: "quiz", id: tempdt.lessonquizid }, lessonquiz.points ?? 10, "lessonquizid", "quiz");
             tempdt.lessonid = lessonquiz.lessonid;
             tempdt.lessonquizname = lessonquiz.lessonquizname;
             tempdt.lessonquizdescription = lessonquiz.lessonquizdescription;
@@ -217,16 +226,15 @@ export class LessonQuizBusiness {
     };
 
     updateallquizzespoints = async (lessonid: string, points: number = 0) => {
-        await lessonquizzes.update(
-          { points },
-          { where: { lessonid }}
-        );
+        // the switched-on quizzes hold the share; a switched-off quiz holds none
+        await lessonquizzes.update({ points }, { where: { lessonid, lessonquizstatus: true } });
+        await lessonquizzes.update({ points: 0 }, { where: { lessonid, lessonquizstatus: false } });
       }
     
     updatequizleftpoints = async (lesson: lessons, points: number = 0) => {
         const lastquiz = await lessonquizzes.findOne(
           { 
-            where: { lessonid: lesson.lessonid },
+            where: { lessonid: lesson.lessonid, lessonquizstatus: true, deleted_at: { [Op.is]: null as any } },
             order: [ [ 'lessonquizorder', 'DESC' ]],
           },
         );

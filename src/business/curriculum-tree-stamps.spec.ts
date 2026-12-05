@@ -90,6 +90,8 @@ interface Case {
   changes?: Record<string, unknown>;
 }
 
+// a delete, and a switch-on of a row that holds no points, share the lesson's points out again over its switched-on rows; this lesson has no total, so each share is 0
+const SHARED_AGAIN = { brick_points: 0, learning_points: 0, practices_points: 0, quizzes_points: 0 };
 const CASES: Case[] = [
   // a switch on a tier
   { name: "curriculum on", owner: ["curriculums", "curriculumid", C1], run: () => new CurriculumBusiness().activateCurriculum(C1), changes: { curriculumstatus: true } },
@@ -104,7 +106,7 @@ const CASES: Case[] = [
   { name: "baseline on, the other of the curriculum off", owner: ["curriculumbaseline", "curriculumbaselineid", BL1], run: () => new CurriculumBaseLineBusiness().activateByCurriculumid(BL1, C1), changes: { baselinestatus: true } },
   { name: "baseline on, the one it replaces is stamped", owner: ["curriculumbaseline", "curriculumbaselineid", BL2], run: () => new CurriculumBaseLineBusiness().activateByCurriculumid(BL1, C1), changes: { baselinestatus: false } },
   // what a lesson holds: its learning items
-  { name: "learning item on", owner: ["lessons", "lessonid", L1], run: () => new LessonLearningBusiness().activateLessonLearning(LN1) },
+  { name: "learning item on", owner: ["lessons", "lessonid", L1], run: () => new LessonLearningBusiness().activateLessonLearning(LN1), changes: SHARED_AGAIN },
   { name: "learning item order", owner: ["lessons", "lessonid", L1], run: () => new LessonLearningBusiness().updateorderLessonLearning(LN1, 5) },
   { name: "learning item off", owner: ["lessons", "lessonid", L1], run: () => new LessonLearningBusiness().deactivateLessonLearning(LN2) },
   { name: "learning item update", owner: ["lessonlearnings", "lessonlearningid", LN1], run: () => new LessonLearningBusiness().updateLessonLearning(LN1, { lessonlearningname: "Renamed", lessonlearningdescription: "d" } as never), changes: { lessonlearningname: "Renamed", lessonlearningdescription: "d" } },
@@ -117,13 +119,13 @@ const CASES: Case[] = [
   { name: "plan business: item order", owner: ["lessons", "lessonid", L1], run: () => new LessonPlanBusiness().updateorderLessonLearning(LN1, 5) },
   { name: "plan business: item off", owner: ["lessons", "lessonid", L1], run: () => new LessonPlanBusiness().deactivateLessonLearning(LN2) },
   // its practices
-  { name: "practice delete", owner: ["lessons", "lessonid", L1], run: () => new LessonPracticeBusiness().deleteLessonPractice(PR2) },
-  { name: "practice on", owner: ["lessons", "lessonid", L1], run: () => new LessonPracticeBusiness().activateLessonPractice(PR1) },
+  { name: "practice delete", owner: ["lessons", "lessonid", L1], run: () => new LessonPracticeBusiness().deleteLessonPractice(PR2), changes: SHARED_AGAIN },
+  { name: "practice on", owner: ["lessons", "lessonid", L1], run: () => new LessonPracticeBusiness().activateLessonPractice(PR1), changes: SHARED_AGAIN },
   { name: "practice order", owner: ["lessons", "lessonid", L1], run: () => new LessonPracticeBusiness().updateorderLessonPractice(PR1, 5) },
   { name: "practice off", owner: ["lessons", "lessonid", L1], run: () => new LessonPracticeBusiness().deactivateLessonPractice(PR2) },
   // its quizzes
-  { name: "quiz delete", owner: ["lessons", "lessonid", L1], run: () => new LessonQuizBusiness().deleteLessonQuiz(QZ2) },
-  { name: "quiz on", owner: ["lessons", "lessonid", L1], run: () => new LessonQuizBusiness().activateLessonQuiz(QZ1) },
+  { name: "quiz delete", owner: ["lessons", "lessonid", L1], run: () => new LessonQuizBusiness().deleteLessonQuiz(QZ2), changes: SHARED_AGAIN },
+  { name: "quiz on", owner: ["lessons", "lessonid", L1], run: () => new LessonQuizBusiness().activateLessonQuiz(QZ1), changes: SHARED_AGAIN },
   { name: "quiz order", owner: ["lessons", "lessonid", L1], run: () => new LessonQuizBusiness().updateorderLessonQuiz(QZ1, 5) },
   { name: "quiz off", owner: ["lessons", "lessonid", L1], run: () => new LessonQuizBusiness().deactivateLessonQuiz(QZ2) },
   // a practice's question links (no audit columns of their own: the practice is stamped)
