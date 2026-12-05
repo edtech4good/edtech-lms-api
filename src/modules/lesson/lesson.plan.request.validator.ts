@@ -1,5 +1,6 @@
 import { reorderList } from "src/validators/reorder-list";
 import joi from 'joi';
+import { patchOf } from 'src/validators/patch-body';
 import { RequestValidator } from '../../models/RequestValidator';
 
 export const createlessonplan: RequestValidator = {
@@ -46,3 +47,8 @@ export const updateorderlessonlearning: RequestValidator = {
   }),
 };
 export const reorderlessonplan: RequestValidator = reorderList("lessonid", "Lesson ID", "lessonplanids", "Lesson Plan IDs");
+
+/** A partial edit of a plan: its name and its description (empty is allowed, as the importer writes it). Its document and order are not here. */
+export const patchlessonplan: RequestValidator = patchOf(updatelessonplan, ['lessonplanname', 'lessonplandescription'], {
+  lessonplandescription: joi.string().allow('').label('Lesson Plan Description'),
+});

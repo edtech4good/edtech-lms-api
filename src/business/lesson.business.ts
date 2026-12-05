@@ -201,6 +201,9 @@ export class LessonBusiness {
       const totalPoints = lesson.total_points ?? tempdt.total_points;
       const passingPoints = lesson.passing_points ?? tempdt.passing_points;
       assertPassMarkWithinTotal(totalPoints, passingPoints);
+      // the points are shared out over the lesson's rows again only when the total itself changes: a save of the name, the
+      // description, the pass mark, the order or the level keeps every row's stored points
+      const totalChanged = +totalPoints !== +tempdt.total_points;
       // a grade a learner can see keeps more than 0 points: refused before anything is written (judged on the grade that is left)
       if (tempdt.lessonstatus) await this.assertLessonEditKeepsGradePoints(tempdt, lesson.levelid, totalPoints);
       tempdt.lessonname = lesson.lessonname;
@@ -224,7 +227,12 @@ export class LessonBusiness {
         ],
       });
       //await tempdt.reload();
-      await this.updatelearningpracticequiz(tempdt.lessonid);
+      if (totalChanged) {
+        await this.updatelearningpracticequiz(tempdt.lessonid);
+      } else {
+        // the rows keep their points; the level (and so the grade) is still worked out again, as the lesson may have moved into it
+        await this.updatePoints(undefined, tempdt.levelid);
+      }
       // a lesson moved to another level leaves the first level's points (the new level's were recomputed above)
       if (previousLevelid !== tempdt.levelid) {
         await this.updatePoints(undefined, previousLevelid);

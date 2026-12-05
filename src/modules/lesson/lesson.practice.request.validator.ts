@@ -1,5 +1,6 @@
 import { reorderList } from "src/validators/reorder-list";
 import joi from 'joi';
+import { patchOf } from 'src/validators/patch-body';
 import { RequestValidator } from '../../models/RequestValidator';
 
 export const createlessonpractice: RequestValidator = {
@@ -82,3 +83,8 @@ export const updateorderlessonpracticequestion: RequestValidator = {
 };
 export const reorderlessonpractice: RequestValidator = reorderList("lessonid", "Lesson ID", "lessonpracticeids", "Lesson Practice IDs");
 export const reorderlessonpracticequestion: RequestValidator = reorderList("lessonpracticeid", "Lesson Practice ID", "lessonpracticequestionids", "Lesson Practice Question IDs");
+
+/** A partial edit of a practice: its name and its description (empty is allowed, as the importer writes it). Its points and order are not here. */
+export const patchlessonpractice: RequestValidator = patchOf(updatelessonpractice, ['lessonpracticename', 'lessonpracticedescription'], {
+  lessonpracticedescription: joi.string().allow('').label('Lesson Practice Description'),
+});

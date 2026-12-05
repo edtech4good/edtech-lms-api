@@ -1,4 +1,5 @@
 import joi from 'joi';
+import { patchOf } from 'src/validators/patch-body';
 import { learningItemTypeNames } from 'src/business/learning-item-types';
 import { RequestValidator } from '../../models/RequestValidator';
 
@@ -77,3 +78,8 @@ export const reorderlessonlearning: RequestValidator = {
     lessonlearningids: joi.array().items(joi.string().uuid()).unique().max(500).required().label('Lesson Learning IDs'),
   }),
 };
+
+/** A partial edit of a learning item: its name and its description (an item the importer wrote has an empty one, so empty is allowed). */
+export const patchlessonlearning: RequestValidator = patchOf(updatelessonlearning, ['lessonlearningname', 'lessonlearningdescription'], {
+  lessonlearningdescription: joi.string().allow('').label('Lesson Learning Description'),
+});

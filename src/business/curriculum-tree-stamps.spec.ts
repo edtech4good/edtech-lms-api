@@ -111,16 +111,18 @@ const CASES: Case[] = [
   // its plans (the plan routes' own on/order/off act on learning items through the learning business; the plan business's copies of them are stamped too)
   { name: "plan delete", owner: ["lessons", "lessonid", L1], run: () => new LessonPlanBusiness().deleteLessonPlan(PL1) },
   { name: "plan update", owner: ["lessonplans", "lessonplanid", PL1], run: () => new LessonPlanBusiness().updateLessonPlan(PL1, { lessonplanname: "ផែនការ", lessonplandescription: "d", documentid: null } as never), changes: { lessonplanname: "ផែនការ", lessonplandescription: "d", documentid: null } },
+  { name: "plan on", owner: ["lessons", "lessonid", L1], run: () => new LessonPlanBusiness().activateLessonPlan(PL1) },
+  { name: "plan off", owner: ["lessons", "lessonid", L1], run: () => new LessonPlanBusiness().deactivateLessonPlan(PL2) },
   { name: "plan business: item on", owner: ["lessons", "lessonid", L1], run: () => new LessonPlanBusiness().activateLessonLearning(LN1) },
   { name: "plan business: item order", owner: ["lessons", "lessonid", L1], run: () => new LessonPlanBusiness().updateorderLessonLearning(LN1, 5) },
   { name: "plan business: item off", owner: ["lessons", "lessonid", L1], run: () => new LessonPlanBusiness().deactivateLessonLearning(LN2) },
   // its practices
-  { name: "practice delete", owner: ["lessons", "lessonid", L1], run: () => new LessonPracticeBusiness().deleteLessonPractice(PR1) },
+  { name: "practice delete", owner: ["lessons", "lessonid", L1], run: () => new LessonPracticeBusiness().deleteLessonPractice(PR2) },
   { name: "practice on", owner: ["lessons", "lessonid", L1], run: () => new LessonPracticeBusiness().activateLessonPractice(PR1) },
   { name: "practice order", owner: ["lessons", "lessonid", L1], run: () => new LessonPracticeBusiness().updateorderLessonPractice(PR1, 5) },
   { name: "practice off", owner: ["lessons", "lessonid", L1], run: () => new LessonPracticeBusiness().deactivateLessonPractice(PR2) },
   // its quizzes
-  { name: "quiz delete", owner: ["lessons", "lessonid", L1], run: () => new LessonQuizBusiness().deleteLessonQuiz(QZ1) },
+  { name: "quiz delete", owner: ["lessons", "lessonid", L1], run: () => new LessonQuizBusiness().deleteLessonQuiz(QZ2) },
   { name: "quiz on", owner: ["lessons", "lessonid", L1], run: () => new LessonQuizBusiness().activateLessonQuiz(QZ1) },
   { name: "quiz order", owner: ["lessons", "lessonid", L1], run: () => new LessonQuizBusiness().updateorderLessonQuiz(QZ1, 5) },
   { name: "quiz off", owner: ["lessons", "lessonid", L1], run: () => new LessonQuizBusiness().deactivateLessonQuiz(QZ2) },

@@ -209,6 +209,23 @@ export class LessonPlanBusiness {
     }
   };
 
+  /** Switches a plan on or off: the plan's own status (the lesson is stamped, as it is for any change to what the lesson holds). */
+  private setLessonPlanStatus = async (lessonplanid: string, lessonplanstatus: boolean) => {
+    const tempdt = await this.getLessonPlanid(lessonplanid);
+    if (tempdt) {
+      tempdt.lessonplanstatus = lessonplanstatus;
+      await tempdt.save({ fields: ["lessonplanstatus"] });
+      await touchRow(lessons, { lessonid: tempdt.lessonid });
+      return true;
+    } else {
+      return false;
+    }
+  };
+
+  activateLessonPlan = async (lessonplanid: string) => this.setLessonPlanStatus(lessonplanid, true);
+
+  deactivateLessonPlan = async (lessonplanid: string) => this.setLessonPlanStatus(lessonplanid, false);
+
   deactivateLessonLearning = async (lessonlearningid: string) => {
     const tempdt = await this.getLessonLearningid(lessonlearningid);
     if (tempdt) {

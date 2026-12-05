@@ -52,6 +52,7 @@ const LESSON = uuid(703);
 const QUIZ = uuid(704);
 const LEARNING = uuid(705);
 const PLAN = uuid(706);
+const PLAN_WITH_DOCUMENT = uuid(799);
 const DOCUMENT = uuid(707);
 const DOCUMENT2 = uuid(708);
 
@@ -84,6 +85,7 @@ const seed = () => {
   db.add("documents", { documentid: DOCUMENT, documentname: "doc.png", documenttypeid: 2, organisationid: ORG, documenttags: [] });
   db.add("documents", { documentid: DOCUMENT2, documentname: "doc2.png", documenttypeid: 2, organisationid: ORG, documenttags: [] });
   db.add("lessonlearnings", { lessonlearningid: LEARNING, lessonid: LESSON, documentid: DOCUMENT, lessonlearningname: "Learning", lessonlearningorder: 1, lessonlearningstatus: true });
+  db.add("lessonplans", { lessonplanid: PLAN_WITH_DOCUMENT, lessonid: LESSON, documentid: DOCUMENT, lessonplanname: "Plan with the document", lessonplanorder: 2, lessonplanstatus: true });
   db.add("lessonplans", { lessonplanid: PLAN, lessonid: LESSON, documentid: DOCUMENT2, lessonplanname: "Plan", lessonplanorder: 1, lessonplanstatus: true });
 };
 
@@ -346,8 +348,8 @@ const CREATE_ROWS: CreateRow[] = [
     handler: "addplan",
     params: { lessonid: LESSON },
     body: { documentid: DOCUMENT, lessonplanname: "Plan two", lessonplanorder: 2 },
-    key: "lessonlearningid",
-    existing: LEARNING,
+    key: "lessonplanid",
+    existing: PLAN_WITH_DOCUMENT,
     refused: "already been added",
     edit: {
       route: "PUT /lesson/plan/:lessonplanid",

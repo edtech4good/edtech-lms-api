@@ -33,6 +33,7 @@ import { documentsAttributes } from "src/models/data-models/documents";
 import { TokenType } from "src/models/enums";
 import { IPaging } from "src/models/IPaging";
 import { ResponseBoolean } from "src/models/ResponseBoolean";
+import { CreatedRowResponse } from "src/models/CreatedRowResponse";
 import { AWSService } from "src/services/aws.service";
 import { Logger } from "src/config";
 import { v4 as uuidv4 } from "uuid";
@@ -131,6 +132,7 @@ const uploadFields = (body: Record<string, unknown> | undefined, originalname: s
 };
 
 @ApiExtraModels(DocumentBase)
+@ApiExtraModels(CreatedRowResponse)
 @ApiTags("Document")
 @Controller("document")
 @ApiBearerAuth()
@@ -139,8 +141,8 @@ export class DocumentController {
   @Post("/upload")
   @ApiResponse({
     status: 200,
-    description: "Document uploaded successfully",
-    schema: { $ref: getSchemaPath(ResponseBoolean) },
+    description: "Document uploaded successfully: the data is the created row (without the storage details), with its id",
+    schema: { $ref: getSchemaPath(CreatedRowResponse) },
   })
   @ApiResponse({
     status: 400,
@@ -181,7 +183,7 @@ export class DocumentController {
     @Body() body: Record<string, unknown> | undefined,
     @User() user: LmsUserToken,
     @Org() org: OrgContext
-  ): Promise<ResponseBoolean> {
+  ): Promise<CreatedRowResponse> {
     // The owner is the organisation the caller acts in; refused before anything is uploaded.
     const organisationid = ownerForNewContent(org);
     if (!files || files.length <= 0) {
@@ -216,14 +218,22 @@ export class DocumentController {
       organisationid,
       documents3meta: { ...s3data },
     };
-    await new DocumentBusiness(org).createdocument(temp, user);
+    const created = await new DocumentBusiness(org).createdocument(temp, user);
     // One line per accepted upload: the type id and the size in bytes, no name, title, key or owner, so that limits per
     // type can be set from what is really uploaded.
     const line = uploadSizeLog(accepted.documenttypeid, file.size ?? file.buffer.length);
     Logger.info(line.message, line.meta);
+    // the row as the library lists it: the storage details (where the file is kept) are not part of the answer
     return {
       error: false,
-      data: true,
+      data: {
+        documentid: created.documentid,
+        documentname: created.documentname,
+        documenttitle: created.documenttitle ?? null,
+        documenttypeid: created.documenttypeid,
+        documentlicence: created.documentlicence,
+        organisationid: created.organisationid ?? null,
+      },
     };
   }
 
