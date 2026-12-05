@@ -182,24 +182,24 @@ describe("the lesson page's routes", () => {
     });
     it("a change of the total shares the points out again over the rows", async () => {
       expect((await call("patch", `/lesson/${L1}`, { total_points: 50 })).status).toBe(200);
-      // six rows: 8 each, and the remainder (2) goes to one quiz
-      expect(allPoints()).toEqual([8, 8, 8, 8, 8, 10]);
+      // four switched-on rows: 12 each, and the remainder (2) goes to the switched-on quiz; the two switched-off rows hold none
+      expect(allPoints()).toEqual([0, 0, 12, 12, 12, 14]);
     });
     it("the same change through the full save shares them out the same way", async () => {
       expect((await call("put", `/lesson/${L1}`, fullPut({ total_points: 50 }))).status).toBe(200);
-      expect(allPoints()).toEqual([8, 8, 8, 8, 8, 10]);
+      expect(allPoints()).toEqual([0, 0, 12, 12, 12, 14]);
     });
     it("POST /lesson/quiz/:lessonid (adding a row) shares the points out again", async () => {
       const res = await call("post", `/lesson/quiz/${L1}`, { lessonquizname: "សំណួរ ៣", lessonquizdescription: "d", lessonquizorder: 3, points: 10 });
       expect(res.status).toBe(200);
-      // seven rows: 14 each, and the remainder (2) goes to one quiz
-      expect(allPoints()).toEqual([14, 14, 14, 14, 14, 14, 16]);
+      // five switched-on rows: 20 each; the two switched-off rows hold none
+      expect(allPoints()).toEqual([0, 0, 20, 20, 20, 20, 20]);
     });
     it("DELETE /lesson/practice/:lessonpracticeid (removing an empty row) shares the points out again", async () => {
       expect((await call("delete", `/lesson/practice/${PR2}`)).status).toBe(200);
       expect(db.tables.lessonpractices.some((r) => r.lessonpracticeid === PR2)).toBe(false);
-      // five rows: 20 each
-      expect(allPoints()).toEqual([20, 20, 20, 20, 20]);
+      // three switched-on rows: 33 each, and the remainder (1) goes to the switched-on quiz; the two switched-off rows hold none
+      expect(allPoints()).toEqual([0, 0, 33, 33, 34]);
     });
   });
 
@@ -243,8 +243,8 @@ describe("the lesson page's routes", () => {
       db.add("documents", { documentid: D6, documentname: "d6.mp4", documenttypeid: 2, organisationid: X, documenttags: [] });
       const learning = await call("post", `/lesson/learning/${L1}`, { documentid: D6, lessonlearningname: "ការរៀន ៣", lessonlearningdescription: "d", lessonlearningorder: 3 });
       expect(learning.body.data.points).toBe(rowOf("lessonlearnings", "lessonlearningid", learning.body.data.lessonlearningid).points);
-      // none kept the posted 10: seven rows share 100 points (14 each) when the practice is added, nine (11 each) when the item is
-      expect([practice.body.data.points, learning.body.data.points]).toEqual([14, 11]);
+      // none kept the posted 10: five switched-on rows share 100 points (20 each) when the practice is added, seven (14 each) when the item is
+      expect([practice.body.data.points, learning.body.data.points]).toEqual([20, 14]);
     });
     it.each([
       ["practice", lessonpractices, "lessonpracticeid", `/lesson/practice/${L1}`, { lessonpracticename: "ការអនុវត្ត ៣", lessonpracticedescription: "d", lessonpracticeorder: 3, points: 10 }],
@@ -340,8 +340,8 @@ describe("the lesson page's routes", () => {
       db.tables.lessonpracticequestions = [];
       expect((await call("delete", `/lesson/practice/${PR1}`)).status).toBe(200);
       expect(db.tables.lessonpractices.some((r) => r.lessonpracticeid === PR1)).toBe(false);
-      // five rows: 20 each
-      expect(allPoints()).toEqual([20, 20, 20, 20, 20]);
+      // three switched-on rows: 33 each, and the remainder (1) goes to the switched-on quiz; the two switched-off rows hold none
+      expect(allPoints()).toEqual([0, 0, 33, 33, 34]);
     });
     it("a quiz with no questions is deleted as before", async () => {
       expect((await call("delete", `/lesson/quiz/${QZ2}`)).status).toBe(200);

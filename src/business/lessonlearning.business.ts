@@ -357,16 +357,15 @@ export class LessonLearningBusiness {
   };
 
   updatealllearningpoints = async (lessonid: string, points: number = 0) => {
-    await lessonlearnings.update(
-      { points },
-      { where: { lessonid }}
-    );
+    // the switched-on items hold the share; a switched-off item holds none
+    await lessonlearnings.update({ points }, { where: { lessonid, lessonlearningstatus: true } });
+    await lessonlearnings.update({ points: 0 }, { where: { lessonid, lessonlearningstatus: false } });
   }
 
   updatelearningleftpoints = async (lesson: lessons, points: number = 0) => {
     const lastlearning = await lessonlearnings.findOne(
       { 
-        where: { lessonid: lesson.lessonid },
+        where: { lessonid: lesson.lessonid, lessonlearningstatus: true, deleted_at: { [Op.is]: null as any } },
         order: [ [ 'lessonlearningorder', 'DESC' ]],
       },
     );

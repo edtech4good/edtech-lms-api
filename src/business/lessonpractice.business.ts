@@ -217,16 +217,15 @@ export class LessonPracticeBusiness {
     };
 
     updateallpracticespoints = async (lessonid: string, points: number = 0) => {
-        await lessonpractices.update(
-          { points },
-          { where: { lessonid }}
-        );
+        // the switched-on practices hold the share; a switched-off practice holds none
+        await lessonpractices.update({ points }, { where: { lessonid, lessonpracticestatus: true } });
+        await lessonpractices.update({ points: 0 }, { where: { lessonid, lessonpracticestatus: false } });
       }
 
     updatepracticeleftpoints = async (lesson: lessons, points: number = 0) => {
         const lastpractice = await lessonpractices.findOne(
           { 
-            where: { lessonid: lesson.lessonid },
+            where: { lessonid: lesson.lessonid, lessonpracticestatus: true, deleted_at: { [Op.is]: null as any } },
             order: [ [ 'lessonpracticeorder', 'DESC' ]],
           },
         );

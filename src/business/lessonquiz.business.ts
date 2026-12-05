@@ -217,16 +217,15 @@ export class LessonQuizBusiness {
     };
 
     updateallquizzespoints = async (lessonid: string, points: number = 0) => {
-        await lessonquizzes.update(
-          { points },
-          { where: { lessonid }}
-        );
+        // the switched-on quizzes hold the share; a switched-off quiz holds none
+        await lessonquizzes.update({ points }, { where: { lessonid, lessonquizstatus: true } });
+        await lessonquizzes.update({ points: 0 }, { where: { lessonid, lessonquizstatus: false } });
       }
     
     updatequizleftpoints = async (lesson: lessons, points: number = 0) => {
         const lastquiz = await lessonquizzes.findOne(
           { 
-            where: { lessonid: lesson.lessonid },
+            where: { lessonid: lesson.lessonid, lessonquizstatus: true, deleted_at: { [Op.is]: null as any } },
             order: [ [ 'lessonquizorder', 'DESC' ]],
           },
         );

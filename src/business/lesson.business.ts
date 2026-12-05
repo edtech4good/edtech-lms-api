@@ -26,6 +26,7 @@ import { OrgContext } from "src/decorators/org.decorator";
 import { andScope, findOwnedLesson, findOwnedLevel } from "./content-scope";
 import { ownersOfLevels } from "./row-owner";
 import { touchRow } from "./touch-content";
+import { sharePoints } from "./lesson-reach";
 
 /**
  * Built with the caller's context, every read and write here is limited to the lessons in scope (a lesson of another
@@ -374,14 +375,15 @@ export class LessonBusiness {
   getLearningPracticeQuizPoints = async (lessonid: string) => {
     const ls = await new LessonBusiness().getLessonid(lessonid);
     if(!ls) throw new ApiError(ErrorCode.NOT_FOUND, "That lesson doesn't exist.");
+    // only the switched-on rows share the total: a switched-off row is hidden from learners and holds none of it
     const learnings = await lessonlearnings.count({
-      where: { lessonid, deleted_at: { [Op.is]: null as any } },
+      where: { lessonid, lessonlearningstatus: true, deleted_at: { [Op.is]: null as any } },
     });
     const practices = await lessonpractices.count({
-      where: { lessonid, deleted_at: { [Op.is]: null as any } },
+      where: { lessonid, lessonpracticestatus: true, deleted_at: { [Op.is]: null as any } },
     });
     const quizzes = await lessonquizzes.count({
-      where: { lessonid, deleted_at: { [Op.is]: null as any } },
+      where: { lessonid, lessonquizstatus: true, deleted_at: { [Op.is]: null as any } },
     });
     return { ls, learnings, practices, quizzes}
   };
@@ -389,7 +391,7 @@ export class LessonBusiness {
   getpoints = async (lessonid: string) => {
     const { ls, learnings, practices, quizzes} = await this.getLearningPracticeQuizPoints(lessonid);
     const numbercomponents = learnings + practices + quizzes;
-    const points = numbercomponents != 0 ? Math.floor(ls.total_points/numbercomponents) : 0;
+    const { points } = sharePoints(ls.total_points, { learnings, practices, quizzes });
     return { ls, learnings, practices, quizzes, points, numbercomponents};
   }
 
