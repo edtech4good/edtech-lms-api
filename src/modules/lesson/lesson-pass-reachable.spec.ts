@@ -257,6 +257,14 @@ describe("a lesson's pass mark stays reachable", () => {
         expect(res.body.fields).toEqual([{ field: "lessonid", message: "មេរៀន ក would only give learners 60 points, below its pass mark of 80. Lower the pass mark or switch on more of its content first." }]);
         expect(db.snapshot()).toEqual(before);
       });
+      it("is allowed for a lesson with no switched-on row, whatever its pass mark", async () => {
+        db.tables.lessonlearnings = [];
+        db.tables.lessonpractices = [];
+        db.tables.lessonquizzes = [];
+        setLesson({ lessonstatus: false, passing_points: 90 });
+        expect((await call("put", `/lesson/activate/${L1}`)).status).toBe(200);
+        expect(rowOf("lessons", L1).lessonstatus).toBe(true);
+      });
       it("is allowed when the pass mark can be reached, and when the lesson is already on", async () => {
         setLesson({ lessonstatus: false });
         expect((await call("put", `/lesson/activate/${L1}`)).status).toBe(200);
@@ -345,13 +353,20 @@ describe("a lesson's pass mark stays reachable", () => {
       it("a raised total with a pass mark of 0 is judged on the re-split total and is allowed", async () => {
         expect((await call("patch", `/lesson/${L1}`, { total_points: 200 })).status).toBe(200);
       });
-      it("with no switched-on row at all, any raised pass mark is refused (0 points are reachable)", async () => {
+      it("a lesson with no switched-on row is not judged: nothing can be completed whatever the pass mark", async () => {
         setStatus("lessonlearnings", LN1, false);
         setStatus("lessonquizzes", QZ1, false);
         setLesson({ passing_points: 5 });
-        const res = await call("patch", `/lesson/${L1}`, { passing_points: 10 });
-        expect(res.status).toBe(400);
-        expect(res.body.fields[0].message).toBe("មេរៀន ក would only give learners 0 points, below its pass mark of 10. Lower the pass mark, or switch on more of its content.");
+        expect((await call("patch", `/lesson/${L1}`, { passing_points: 10 })).status).toBe(200);
+        expect(rowOf("lessons", L1).passing_points).toBe(10);
+      });
+      it("a new lesson with no rows takes a bigger total and a pass mark of 90", async () => {
+        db.tables.lessonlearnings = [];
+        db.tables.lessonpractices = [];
+        db.tables.lessonquizzes = [];
+        expect((await call("patch", `/lesson/${L1}`, { total_points: 120 })).status).toBe(200);
+        expect((await call("patch", `/lesson/${L1}`, { passing_points: 90 })).status).toBe(200);
+        expect(rowOf("lessons", L1)).toMatchObject({ total_points: 120, passing_points: 90 });
       });
     });
   });

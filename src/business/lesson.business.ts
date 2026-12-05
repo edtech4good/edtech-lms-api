@@ -212,8 +212,9 @@ export class LessonBusiness {
         const rows = await this.switchedOnRows(tempdt.lessonid);
         const on = rows.learnings.length + rows.practices.length + rows.quizzes.length;
         const stored = reachablePoints([...rows.learnings, ...rows.practices, ...rows.quizzes].map((r) => r.points), totalPoints);
-        const reachable = totalChanged ? (on > 0 ? reachablePoints([totalPoints], totalPoints) : 0) : stored;
-        assertPassMarkReachable(
+        const reachable = totalChanged ? reachablePoints([totalPoints], totalPoints) : stored;
+        // a lesson with no switched-on row cannot be completed whatever its pass mark, so nothing is judged until it has one
+        if (on > 0) assertPassMarkReachable(
           { lessonname: lesson.lessonname ?? tempdt.lessonname, lessonstatus: tempdt.lessonstatus, isdeleted: tempdt.isdeleted, total_points: totalPoints, passing_points: passingPoints },
           reachable,
           "passing_points",
@@ -283,7 +284,8 @@ export class LessonBusiness {
       if (!tempdt.lessonstatus) {
         const rows = await this.switchedOnRows(tempdt.lessonid);
         const reachable = reachablePoints([...rows.learnings, ...rows.practices, ...rows.quizzes].map((r) => r.points), tempdt.total_points);
-        assertPassMarkReachable({ lessonname: tempdt.lessonname, lessonstatus: true, isdeleted: tempdt.isdeleted, total_points: tempdt.total_points, passing_points: tempdt.passing_points }, reachable, "lessonid", "Lower the pass mark or switch on more of its content first.");
+        // a lesson with no switched-on row cannot be completed whatever its pass mark, so nothing is judged until it has one
+        if (rows.learnings.length + rows.practices.length + rows.quizzes.length > 0) assertPassMarkReachable({ lessonname: tempdt.lessonname, lessonstatus: true, isdeleted: tempdt.isdeleted, total_points: tempdt.total_points, passing_points: tempdt.passing_points }, reachable, "lessonid", "Lower the pass mark or switch on more of its content first.");
       }
       tempdt.lessonstatus = true;
       tempdt.updated_at = new Date();
