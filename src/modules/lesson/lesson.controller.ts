@@ -63,6 +63,7 @@ import { RejectPrototypeKeysInterceptor } from "src/interceptors/rejectprototype
 import { LessonResponse } from "./models/LessonResponse";
 import { OrgPolicy } from "src/decorators/orgPolicy.decorator";
 import { assertSameOwner, ownerOfLesson, ownerOfLevel } from "src/business/content-owner";
+import { LessonContent, readLessonContent } from "src/business/lesson-content";
 import { assertInScope, findOwnedLevel } from "src/business/content-scope";
 import { Org, OrgContext, OrgOrSchoolUser } from "src/decorators/org.decorator";
 
@@ -259,6 +260,36 @@ export class LessonController {
     return {
       error: false,
       data: true,
+    };
+  }
+
+  /**
+   * Everything the lesson page shows, in one read: the lesson and, in their own order, its learning items, practices and quizzes
+   * (each with its questions) and its plans. Deleted rows are left out; switched-off rows are listed with their status.
+   */
+  @OrgPolicy("owned", { enforcedBy: "src/modules/lesson/lesson-page.spec.ts" })
+  @Get("content/:lessonid")
+  @ApiResponse({
+    status: 200,
+    description: "The lesson and everything it holds",
+  })
+  @ApiResponse({
+    status: 404,
+    description: "The lesson is not found",
+  })
+  @ApiResponse({
+    status: 500,
+    description: "Server error",
+  })
+  @UseInterceptors(new SchemaValidationInterceptor(showlesson))
+  @RequirePermissions(Permission.VIEW_LESSON)
+  @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: `lessonid`, type: "string", required: true })
+  async content(@Param("lessonid") lessonid: string, @Org() org: OrgContext): Promise<{ error: boolean; data: LessonContent }> {
+    return {
+      error: false,
+      data: await readLessonContent(org, lessonid),
     };
   }
 

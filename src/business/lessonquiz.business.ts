@@ -3,7 +3,8 @@ import { reorderChildren } from "./reorder-children";
 import { Op, WhereOptions } from 'sequelize';
 import { LessonQuizBase } from 'src/modules/lesson/models/LessonQuizResponse';
 import { v4 as uuidv4 } from 'uuid';
-import { lessonquizzes, lessonquizzesAttributes, lessons } from '../models/data-models/init-models';
+import { lessonquizquestions, lessonquizzes, lessonquizzesAttributes, lessons } from '../models/data-models/init-models';
+import { ValidationException } from "src/models/ValidationException";
 import { LessonBusiness } from './lesson.business';
 import { OrgContext } from "src/decorators/org.decorator";
 import { touchRow } from "./touch-content";
@@ -24,7 +25,8 @@ export class LessonQuizBusiness {
         const lsq = await lessonquizzes.create(lessonquiz);
         const lessonbusiness = new LessonBusiness();
         await lessonbusiness.updatelearningpracticequiz(lessonquiz.lessonid);
-        return lsq;
+        // the row as the re-split left it (its points are its share)
+        return (await lsq.reload()) ?? lsq;
     };
     getLessonQuizbyid = async (lessonquizid: string) => {
         if (this.org) {
@@ -115,6 +117,13 @@ export class LessonQuizBusiness {
     deleteLessonQuiz = async (lessonquizid: string) => {
         const tempdt = await this.getLessonQuizid(lessonquizid);
         if (tempdt) {
+            // a quiz that still has questions is not deleted (they are removed first): refused before anything is written
+            const held = await lessonquizquestions.count({ where: { lessonquizid: tempdt.lessonquizid } });
+            if (held > 0) {
+                throw new ValidationException([
+                    { field: "lessonquizid", message: `${tempdt.lessonquizname} still has ${held} ${held === 1 ? "question" : "questions"}. Remove ${held === 1 ? "it" : "them"} first.` },
+                ]);
+            }
             await tempdt.destroy();
             await touchRow(lessons, { lessonid: tempdt.lessonid });
             const lessonbusiness = new LessonBusiness();
@@ -192,10 +201,15 @@ export class LessonQuizBusiness {
             tempdt.lessonid = lessonquiz.lessonid;
             tempdt.lessonquizname = lessonquiz.lessonquizname;
             tempdt.lessonquizdescription = lessonquiz.lessonquizdescription;
-            tempdt.points = lessonquiz.points ?? 10;
+            // the points change only when the request names them: a request that leaves them out keeps the stored points
+            const fields: Array<keyof lessonquizzesAttributes> = ['lessonid', 'lessonquizname', 'lessonquizdescription', 'updated_at', 'updated_by'];
+            if (lessonquiz.points !== undefined) {
+                tempdt.points = lessonquiz.points ?? 10;
+                fields.push('points');
+            }
             tempdt.updated_at = new Date();
             tempdt.updated_by = user?.lmsuserid;
-            await tempdt.save({ fields: ['lessonid', 'lessonquizname', 'lessonquizdescription', 'points', 'updated_at', 'updated_by'] });
+            await tempdt.save({ fields });
             return true;
         } else {
             return false;
@@ -218,7 +232,7 @@ export class LessonQuizBusiness {
         );
         if (lastquiz) {
             lastquiz.points += points;
-            lastquiz.save({ fields: ["points"] });
+            await lastquiz.save({ fields: ["points"] });
             lesson.quizzes_points += points;
             lesson.save({ fields: ["quizzes_points"] });
         }

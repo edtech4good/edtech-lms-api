@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, UseGuards, UseInterceptors } from '@nestjs/common';
-import { ApiBearerAuth, ApiExtraModels, ApiParam, ApiResponse, ApiTags, getSchemaPath } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, UseGuards, UseInterceptors } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiExtraModels, ApiParam, ApiResponse, ApiTags, getSchemaPath } from '@nestjs/swagger';
 import { LessonLearningBusiness } from 'src/business/lessonlearning.business';
 import { RequirePermissions } from 'src/decorators/requirePermissions.decorator';
 import { AccessGuard } from 'src/guards/access.guard';
@@ -8,11 +8,12 @@ import { SchemaValidationInterceptor } from 'src/interceptors';
 import { TokenType } from 'src/models/enums';
 import { Permission } from 'src/models/enums/permissions.enum';
 import { ResponseBoolean } from 'src/models/ResponseBoolean';
+import { CreatedRowResponse } from "src/models/CreatedRowResponse";
 import { BusinessValidationInterceptor } from '../../interceptors/businessvalidation.interceptor';
 import { DeleteLesson, DeleteLessonLearning, DeleteLessonLearningDocument, LessonLearningExists } from './lesson.business.validator';
 import {
   createlessonlearning, getlessonlearning, reorderlessonlearning, updatelessonlearning, updateorderlessonlearning,
-  updatestatuslessonlearning
+  updatestatuslessonlearning, patchlessonlearning
 } from './lesson.learning.request.validator';
 import { showlesson } from './lesson.request.validator';
 import { LessonBase, LessonCreateResponse } from './models/LessonBase';
@@ -20,6 +21,9 @@ import { LessonGetAllResponse } from './models/LessonGetAllResponse';
 import { LessonLearningsCreate } from './models/LessonLearningsCreate';
 import { LessonLearningBase, LessonLearningResponse, LessonLearningsResponse } from './models/LessonLearningsResponse';
 import { LessonLearningsUpdate } from "./models/LessonLearningsUpdate";
+import { LessonLearningPatch } from "./models/LessonItemPatches";
+import { PatchMergeInterceptor } from "../../interceptors/patch-merge.interceptor";
+import { RejectPrototypeKeysInterceptor } from "src/interceptors/rejectprototypekeys.interceptor";
 import { LessonResponse } from './models/LessonResponse';
 import { OrgPolicy } from "src/decorators/orgPolicy.decorator";
 import { assertSameOwner, ownerOfDocument, ownerOfLearning, ownerOfLesson } from "src/business/content-owner";
@@ -56,6 +60,7 @@ const checkDocuments = async (org: OrgContext, ownerOfItem: Awaited<ReturnType<t
 const namedDocuments = (documentid: string | null | undefined, links: ReadonlyArray<{ documentid: string }> | undefined) =>
   [...(typeof documentid === "string" ? [documentid] : []), ...(links ?? []).map((l) => l.documentid)];
 
+@ApiExtraModels(CreatedRowResponse)
 @ApiExtraModels(LessonBase)
 @ApiExtraModels(LessonCreateResponse)
 @ApiExtraModels(LessonResponse)
@@ -125,8 +130,8 @@ export class LessonLearningController {
   @Post(':lessonid')
   @ApiResponse({
     status: 200,
-    description: 'Lesson Learning added successfully',
-    schema: { $ref: getSchemaPath(ResponseBoolean) },
+    description: 'Lesson Learning added successfully: the data is the created row, with its id',
+    schema: { $ref: getSchemaPath(CreatedRowResponse) },
   })
   @ApiResponse({
     status: 400,
@@ -144,7 +149,7 @@ export class LessonLearningController {
   @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
   @HttpCode(HttpStatus.OK)
   @ApiParam({ name: `lessonid`, type: () => String, required: true })
-  async addlearning(@Param('lessonid') lessonid: string, @Body() lessonlearning: LessonLearningsCreate, @Org() org: OrgContext): Promise<ResponseBoolean> {
+  async addlearning(@Param('lessonid') lessonid: string, @Body() lessonlearning: LessonLearningsCreate, @Org() org: OrgContext): Promise<CreatedRowResponse> {
     // the lesson in the path and every document in the body are the caller's, or not found (before anything is compared);
     // then one owner for all; then the type's own rules
     await findOwnedLesson(org, lessonid);
@@ -161,7 +166,7 @@ export class LessonLearningController {
       throw new ValidationException(errors);
     }
     const { documents: _links, ...own } = lessonlearning;
-    await new LessonLearningBusiness().createLessonLearning({
+    const created = await new LessonLearningBusiness().createLessonLearning({
       ...own,
       documentid: lessonlearning.documentid ?? null,
       lessonlearningtype: type,
@@ -172,7 +177,7 @@ export class LessonLearningController {
     });
     return {
       error: false,
-      data: true,
+      data: created,
     };
   }
 
@@ -347,6 +352,62 @@ export class LessonLearningController {
     }
     const { documents: _links, ...own } = lessonlearning;
     await business.updateLessonLearning(lessonlearningid, { ...own, documentid: own.documentid as string | null, lessonlearningid, lessonlearningstatus: true, lessonlearningorder: 0 });
+    return {
+      error: false,
+      data: true,
+    };
+  }
+
+  /**
+   * A partial edit: the name and the description the request names are laid over the stored row (PatchMergeInterceptor) and the
+   * rules and the update that follow are the `PUT`'s. The item's document, type, body, order, lesson and status are the stored
+   * ones and stay as they are; an empty description is allowed (an imported item has one).
+   */
+  @OrgPolicy("owned", { enforcedBy: "src/modules/lesson/lesson-page.spec.ts" })
+  @Patch(':lessonlearningid')
+  @ApiBody({ type: LessonLearningPatch })
+  @ApiResponse({
+    status: 200,
+    description: 'Lesson Learning updated successfully',
+    schema: { $ref: getSchemaPath(ResponseBoolean) },
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'The body is empty, names a field that cannot be patched, or breaks a rule of the field',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'The item is not found',
+  })
+  @ApiResponse({
+    status: 500,
+    description: 'Server error',
+  })
+  @UseInterceptors(
+    new RejectPrototypeKeysInterceptor(),
+    new SchemaValidationInterceptor(patchlessonlearning),
+    new PatchMergeInterceptor('learning', 'lessonlearningid', ['lessonid', 'documentid', 'lessonlearningname', 'lessonlearningdescription'], undefined, { deleted_at: null }),
+    new BusinessValidationInterceptor([DeleteLessonLearning, LessonLearningExists])
+  )
+  @RequirePermissions(Permission.UPDATE_LESSONLEARNING)
+  @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: `lessonlearningid`, type: () => String, required: true })
+  async patchlearning(
+    @Param('lessonlearningid') lessonlearningid: string,
+    @Body() lessonlearning: LessonLearningPatch & { lessonid: string },
+    @Org() org: OrgContext
+  ): Promise<ResponseBoolean> {
+    // the item's document, type and body are not named: the update leaves them as stored
+    await new LessonLearningBusiness(org).updateLessonLearning(lessonlearningid, {
+      lessonid: lessonlearning.lessonid,
+      lessonlearningname: lessonlearning.lessonlearningname ?? '',
+      lessonlearningdescription: lessonlearning.lessonlearningdescription ?? '',
+      lessonlearningid,
+      lessonlearningstatus: true,
+      lessonlearningorder: 0,
+      documentid: undefined as unknown as string | null,
+    });
     return {
       error: false,
       data: true,

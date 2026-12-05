@@ -1,5 +1,6 @@
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from "@nestjs/common";
 import { Observable } from "rxjs";
+import { WhereOptions } from "sequelize";
 import { ContentKind, findOwned } from "src/business/content-scope";
 import { orgOf } from "src/decorators/org.decorator";
 
@@ -19,11 +20,13 @@ export class PatchMergeInterceptor implements NestInterceptor {
     private readonly fields: string[],
     /** A rule over the whole merged body (what the fields rule cannot say alone); it throws a ValidationException to refuse. */
     private readonly check?: (merged: Record<string, unknown>) => void,
+    /** Which stored rows may be patched; the default leaves out rows marked deleted (`isdeleted`). A kind with no such column names its own. */
+    private readonly where: WhereOptions = { isdeleted: false },
   ) {}
 
   async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
     const request = context.switchToHttp().getRequest();
-    const row = await findOwned(orgOf(request.user), this.kind, request.params?.[this.idParam], { where: { isdeleted: false } });
+    const row = await findOwned(orgOf(request.user), this.kind, request.params?.[this.idParam], { where: this.where });
     const stored: Record<string, unknown> = {};
     for (const field of this.fields) {
       stored[field] = (row as unknown as Record<string, unknown>)[field];

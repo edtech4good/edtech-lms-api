@@ -1,5 +1,6 @@
 import { reorderList } from "src/validators/reorder-list";
 import joi from 'joi';
+import { patchOf } from 'src/validators/patch-body';
 import { RequestValidator } from '../../models/RequestValidator';
 
 export const createlessonquiz: RequestValidator = {
@@ -85,3 +86,8 @@ export const updateorderlessonquizquestion: RequestValidator = {
 };
 export const reorderlessonquiz: RequestValidator = reorderList("lessonid", "Lesson ID", "lessonquizids", "Lesson Quiz IDs");
 export const reorderlessonquizquestion: RequestValidator = reorderList("lessonquizid", "Lesson Quiz ID", "lessonquizquestionids", "Lesson Quiz Question IDs");
+
+/** A partial edit of a quiz: its name and its description (empty is allowed, as the importer writes it). Its points and order are not here. */
+export const patchlessonquiz: RequestValidator = patchOf(updatelessonquiz, ['lessonquizname', 'lessonquizdescription'], {
+  lessonquizdescription: joi.string().allow('').label('Lesson Quiz Description'),
+});

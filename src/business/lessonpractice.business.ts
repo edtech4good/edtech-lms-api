@@ -3,7 +3,8 @@ import { reorderChildren } from "./reorder-children";
 import { Op, WhereOptions } from 'sequelize';
 import { LessonPracticeBase } from 'src/modules/lesson/models/LessonPracticesResponse';
 import { v4 as uuidv4 } from 'uuid';
-import { lessonpractices, lessonpracticesAttributes, lessons } from '../models/data-models/init-models';
+import { lessonpracticequestions, lessonpractices, lessonpracticesAttributes, lessons } from '../models/data-models/init-models';
+import { ValidationException } from "src/models/ValidationException";
 import { LessonBusiness } from './lesson.business';
 import { OrgContext } from "src/decorators/org.decorator";
 import { touchRow } from "./touch-content";
@@ -24,7 +25,8 @@ export class LessonPracticeBusiness {
         const lsp = await lessonpractices.create(lessonpractice);
         const lessonbusiness = new LessonBusiness();
         await lessonbusiness.updatelearningpracticequiz(lessonpractice.lessonid);
-        return lsp;
+        // the row as the re-split left it (its points are its share)
+        return (await lsp.reload()) ?? lsp;
     };
     getLessonPracticebyid = async (lessonpracticeid: string) => {
         if (this.org) {
@@ -115,6 +117,13 @@ export class LessonPracticeBusiness {
     deleteLessonPractice = async (lessonpracticeid: string) => {
         const tempdt = await this.getLessonPracticeid(lessonpracticeid);
         if (tempdt) {
+            // a practice that still has questions is not deleted (they are removed first): refused before anything is written
+            const held = await lessonpracticequestions.count({ where: { lessonpracticeid: tempdt.lessonpracticeid } });
+            if (held > 0) {
+                throw new ValidationException([
+                    { field: "lessonpracticeid", message: `${tempdt.lessonpracticename} still has ${held} ${held === 1 ? "question" : "questions"}. Remove ${held === 1 ? "it" : "them"} first.` },
+                ]);
+            }
             await tempdt.destroy();
             await touchRow(lessons, { lessonid: tempdt.lessonid });
             const lessonbusiness = new LessonBusiness();
@@ -192,10 +201,15 @@ export class LessonPracticeBusiness {
             tempdt.lessonid = lessonpractice.lessonid;
             tempdt.lessonpracticename = lessonpractice.lessonpracticename;
             tempdt.lessonpracticedescription = lessonpractice.lessonpracticedescription;
-            tempdt.points = lessonpractice.points ?? 10;
+            // the points change only when the request names them: a request that leaves them out keeps the stored points
+            const fields: Array<keyof lessonpracticesAttributes> = ['lessonid', 'lessonpracticename', 'lessonpracticedescription', 'updated_at', 'updated_by'];
+            if (lessonpractice.points !== undefined) {
+                tempdt.points = lessonpractice.points ?? 10;
+                fields.push('points');
+            }
             tempdt.updated_at = new Date();
             tempdt.updated_by = user?.lmsuserid;
-            await tempdt.save({ fields: ['lessonid', 'lessonpracticename', 'lessonpracticedescription', 'points', 'updated_at', 'updated_by'] });
+            await tempdt.save({ fields });
             return true;
         } else {
             return false;
@@ -218,7 +232,7 @@ export class LessonPracticeBusiness {
         );
         if (lastpractice) {
             lastpractice.points += points;
-            lastpractice.save({ fields: ["points"] });
+            await lastpractice.save({ fields: ["points"] });
             lesson.practices_points += points;
             lesson.save({ fields: ["practices_points"] });
         }

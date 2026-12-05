@@ -35,6 +35,7 @@ import { QuestionDistractor } from "src/models/questiondistractor.model";
 import { QuestionHeading } from "src/models/questionheading.model";
 import { QuestionOption } from "src/models/questionoption.model";
 import { ResponseBoolean } from "src/models/ResponseBoolean";
+import { CreatedRowResponse } from "src/models/CreatedRowResponse";
 import { LmsUserToken } from "src/models/token.model";
 import { QuestionBusiness } from "../../business";
 import { BusinessValidationInterceptor } from "../../interceptors/businessvalidation.interceptor";
@@ -62,6 +63,7 @@ import { assertTagsAllowed, ownerForNewContent, ownerOfQuestion } from "src/busi
 import { findOwnedQuestion } from "src/business/content-scope";
 
 @ApiExtraModels(ResponseBoolean)
+@ApiExtraModels(CreatedRowResponse)
 @ApiExtraModels(QuestionBase)
 @ApiExtraModels(QuestionCreateResponse)
 @ApiExtraModels(QuestionResponse)
@@ -74,8 +76,8 @@ export class QuestionController {
   @Post("create")
   @ApiResponse({
     status: 200,
-    description: "Question created successfully",
-    schema: { $ref: getSchemaPath(ResponseBoolean) },
+    description: "Question created successfully: the data is the created row, with its id",
+    schema: { $ref: getSchemaPath(CreatedRowResponse) },
   })
   @ApiResponse({
     status: 400,
@@ -96,18 +98,18 @@ export class QuestionController {
     @Body() @Body() body: Question,
     @User() user: LmsUserToken,
     @Org() org: OrgContext
-  ): Promise<ResponseBoolean> {
+  ): Promise<CreatedRowResponse> {
     // The owner is the organisation the caller acts in; a tag name means the caller's own tag of that name.
     const organisationid = ownerForNewContent(org);
     await assertTagsAllowed(org, "question", (body.questiontags as unknown as string[] | undefined) ?? [], organisationid);
-    await new QuestionBusiness(org).createquestion(<questionsAttributes>{
+    const created = await new QuestionBusiness(org).createquestion(<questionsAttributes>{
       ...body,
       organisationid,
     }, user);
 
     return {
       error: false,
-      data: true,
+      data: created,
     };
   }
 

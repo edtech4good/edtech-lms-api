@@ -1929,6 +1929,8 @@ describe("content is confined to the caller's organisation", () => {
 
   describe("DELETE /lesson/practice/:lessonpracticeid", () => {
     it.each(IN_X)("%s: deletes X's practice", async (who) => {
+      // a practice that still has questions is not deleted (they are removed first)
+      db.tables.lessonpracticequestions = db.tables.lessonpracticequestions.filter((x) => x.lessonpracticeid !== TX.practice);
       expect((await send(who, "delete", `/lesson/practice/${TX.practice}`)).status).toBe(200);
       expect(db.tables.lessonpractices.map((x) => x.lessonpracticeid)).not.toContain(TX.practice);
     });
@@ -1939,6 +1941,7 @@ describe("content is confined to the caller's organisation", () => {
       expect(await asAbsentPath(who, "delete", (id) => r(`/lesson/practice/${id}`), "lessonpracticeid", TX.practice, TY.practice)).toBe(400);
     });
     it("a platform user not acting: any practice", async () => {
+      db.tables.lessonpracticequestions = db.tables.lessonpracticequestions.filter((x) => x.lessonpracticeid !== TU.practice);
       expect((await send(NOT_ACTING, "delete", `/lesson/practice/${TU.practice}`)).status).toBe(200);
       expect(db.tables.lessonpractices.map((x) => x.lessonpracticeid)).not.toContain(TU.practice);
     });
@@ -2186,6 +2189,8 @@ describe("content is confined to the caller's organisation", () => {
 
   describe("DELETE /lesson/quiz/:lessonquizid", () => {
     it.each(IN_X)("%s: deletes X's quiz", async (who) => {
+      // a quiz that still has questions is not deleted (they are removed first)
+      db.tables.lessonquizquestions = db.tables.lessonquizquestions.filter((x) => x.lessonquizid !== TX.quiz);
       expect((await send(who, "delete", `/lesson/quiz/${TX.quiz}`)).status).toBe(200);
       expect(db.tables.lessonquizzes.map((x) => x.lessonquizid)).not.toContain(TX.quiz);
     });
@@ -2196,6 +2201,7 @@ describe("content is confined to the caller's organisation", () => {
       expect(await asAbsentPath(who, "delete", (id) => r(`/lesson/quiz/${id}`), "lessonquizid", TX.quiz, TY.quiz)).toBe(400);
     });
     it("a platform user not acting: any quiz", async () => {
+      db.tables.lessonquizquestions = db.tables.lessonquizquestions.filter((x) => x.lessonquizid !== TU.quiz);
       expect((await send(NOT_ACTING, "delete", `/lesson/quiz/${TU.quiz}`)).status).toBe(200);
       expect(db.tables.lessonquizzes.map((x) => x.lessonquizid)).not.toContain(TU.quiz);
     });
@@ -4021,39 +4027,39 @@ describe("content is confined to the caller's organisation", () => {
     });
   });
 
-  describe("PUT /lesson/plan/activate/:lessonlearningid", () => {
-    it.each(IN_X)("%s: activates X's row", async (who) => {
-      stored("lessonlearnings", "lessonlearningid", TX.learning).lessonlearningstatus = false;
-      expect((await send(who, "put", `/lesson/plan/activate/${TX.learning}`)).status).toBe(200);
-      expect(stored("lessonlearnings", "lessonlearningid", TX.learning).lessonlearningstatus).toBe(true);
+  describe("PUT /lesson/plan/activate/:lessonplanid", () => {
+    it.each(IN_X)("%s: activates X's plan", async (who) => {
+      stored("lessonplans", "lessonplanid", TX.plan).lessonplanstatus = false;
+      expect((await send(who, "put", `/lesson/plan/activate/${TX.plan}`)).status).toBe(200);
+      expect(stored("lessonplans", "lessonplanid", TX.plan).lessonplanstatus).toBe(true);
     });
-    it.each(IN_X)("%s: Y's and an unowned row answer as an absent one does", async (who) => {
-      expect(await asAbsent(who, "put", (id) => r(`/lesson/plan/activate/${id}`), TY.learning, TU.learning)).toBe(400);
+    it.each(IN_X)("%s: Y's and an unowned plan answer as an absent one does (404)", async (who) => {
+      expect(await asAbsent(who, "put", (id) => r(`/lesson/plan/activate/${id}`), TY.plan, TU.plan)).toBe(404);
     });
-    it.each(IN_X)("%s: the row in the path is the one checked", async (who) => {
-      expect(await asAbsentPath(who, "put", (id) => r(`/lesson/plan/activate/${id}`), "lessonlearningid", TX.learning, TY.learning)).toBe(400);
+    it.each(IN_X)("%s: the plan in the path is the one checked", async (who) => {
+      expect(await asAbsentPath(who, "put", (id) => r(`/lesson/plan/activate/${id}`), "lessonplanid", TX.plan, TY.plan)).toBe(404);
     });
-    it("a platform user not acting: any row", async () => {
-      stored("lessonlearnings", "lessonlearningid", TY.learning).lessonlearningstatus = false;
-      expect((await send(NOT_ACTING, "put", `/lesson/plan/activate/${TY.learning}`)).status).toBe(200);
-      expect(stored("lessonlearnings", "lessonlearningid", TY.learning).lessonlearningstatus).toBe(true);
+    it("a platform user not acting: any plan", async () => {
+      stored("lessonplans", "lessonplanid", TY.plan).lessonplanstatus = false;
+      expect((await send(NOT_ACTING, "put", `/lesson/plan/activate/${TY.plan}`)).status).toBe(200);
+      expect(stored("lessonplans", "lessonplanid", TY.plan).lessonplanstatus).toBe(true);
     });
   });
 
-  describe("PUT /lesson/plan/deactivate/:lessonlearningid", () => {
-    it.each(IN_X)("%s: deactivates X's row", async (who) => {
-      expect((await send(who, "put", `/lesson/plan/deactivate/${TX.learning}`)).status).toBe(200);
-      expect(stored("lessonlearnings", "lessonlearningid", TX.learning).lessonlearningstatus).toBe(false);
+  describe("PUT /lesson/plan/deactivate/:lessonplanid", () => {
+    it.each(IN_X)("%s: deactivates X's plan", async (who) => {
+      expect((await send(who, "put", `/lesson/plan/deactivate/${TX.plan}`)).status).toBe(200);
+      expect(stored("lessonplans", "lessonplanid", TX.plan).lessonplanstatus).toBe(false);
     });
-    it.each(IN_X)("%s: Y's and an unowned row answer as an absent one does", async (who) => {
-      expect(await asAbsent(who, "put", (id) => r(`/lesson/plan/deactivate/${id}`), TY.learning, TU.learning)).toBe(400);
+    it.each(IN_X)("%s: Y's and an unowned plan answer as an absent one does (404)", async (who) => {
+      expect(await asAbsent(who, "put", (id) => r(`/lesson/plan/deactivate/${id}`), TY.plan, TU.plan)).toBe(404);
     });
-    it.each(IN_X)("%s: the row in the path is the one checked", async (who) => {
-      expect(await asAbsentPath(who, "put", (id) => r(`/lesson/plan/deactivate/${id}`), "lessonlearningid", TX.learning, TY.learning)).toBe(400);
+    it.each(IN_X)("%s: the plan in the path is the one checked", async (who) => {
+      expect(await asAbsentPath(who, "put", (id) => r(`/lesson/plan/deactivate/${id}`), "lessonplanid", TX.plan, TY.plan)).toBe(404);
     });
-    it("a platform user not acting: any row", async () => {
-      expect((await send(NOT_ACTING, "put", `/lesson/plan/deactivate/${TU.learning}`)).status).toBe(200);
-      expect(stored("lessonlearnings", "lessonlearningid", TU.learning).lessonlearningstatus).toBe(false);
+    it("a platform user not acting: any plan", async () => {
+      expect((await send(NOT_ACTING, "put", `/lesson/plan/deactivate/${TU.plan}`)).status).toBe(200);
+      expect(stored("lessonplans", "lessonplanid", TU.plan).lessonplanstatus).toBe(false);
     });
   });
 
@@ -4556,7 +4562,11 @@ describe("content is confined to the caller's organisation", () => {
       const attribution = { v: 1, author: "ក្រុមអ្នកនិពន្ធ", sourceurl: "https://example.org/a", adaptedfrom: "Un titre" };
       const res = await upload(who, "sample_file.png", pngBytes(), { documenttitle: `  ${KHMER_TITLE}  `, documentlicence: "CC-BY-4.0", documentattribution: JSON.stringify(attribution) });
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ error: false, data: true });
+      const [stored] = db.createdIn("documents");
+      expect(res.body).toEqual({
+        error: false,
+        data: { documentid: stored.documentid, documentname: stored.documentname, documenttitle: KHMER_TITLE, documenttypeid: 6, documentlicence: "CC-BY-4.0", organisationid: X },
+      });
       expect(db.createdIn("documents")).toEqual([
         expect.objectContaining({ documenttitle: KHMER_TITLE, documentlicence: "CC-BY-4.0", documentattribution: attribution }),
       ]);

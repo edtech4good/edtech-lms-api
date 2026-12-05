@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Put,
   Request,
@@ -14,6 +15,7 @@ import {
 } from "@nestjs/common";
 import {
   ApiBearerAuth,
+  ApiBody,
   ApiExtraModels,
   ApiParam,
   ApiResponse,
@@ -29,6 +31,7 @@ import { IRequest } from "src/models";
 import { TokenType } from "src/models/enums";
 import { Permission } from "src/models/enums/permissions.enum";
 import { ResponseBoolean } from "src/models/ResponseBoolean";
+import { CreatedRowResponse } from "src/models/CreatedRowResponse";
 import { BusinessValidationInterceptor } from "../../interceptors/businessvalidation.interceptor";
 import {
   DeleteLesson,
@@ -40,7 +43,7 @@ import {
   getlessonquiz,
   updatelessonquiz,
   updateorderlessonquiz,
-  updatestatuslessonquiz, reorderlessonquiz
+  updatestatuslessonquiz, reorderlessonquiz, patchlessonquiz
 } from "./lesson.quiz.request.validator";
 import { showlesson } from "./lesson.request.validator";
 import { LessonBase, LessonCreateResponse } from "./models/LessonBase";
@@ -52,12 +55,16 @@ import {
   LessonQuizsResponse,
 } from "./models/LessonQuizResponse";
 import { LessonQuizsUpdate } from "./models/LessonQuizUpdate";
+import { LessonQuizPatch } from "./models/LessonItemPatches";
+import { PatchMergeInterceptor } from "../../interceptors/patch-merge.interceptor";
+import { RejectPrototypeKeysInterceptor } from "src/interceptors/rejectprototypekeys.interceptor";
 import { LessonResponse } from "./models/LessonResponse";
 import { OrgPolicy } from "src/decorators/orgPolicy.decorator";
 import { assertSameOwner, ownerOfLesson, ownerOfQuiz } from "src/business/content-owner";
 import { Org, OrgContext } from "src/decorators/org.decorator";
 import { assertInScope, findOwnedLesson } from "src/business/content-scope";
 
+@ApiExtraModels(CreatedRowResponse)
 @ApiExtraModels(LessonBase)
 @ApiExtraModels(LessonCreateResponse)
 @ApiExtraModels(LessonResponse)
@@ -106,8 +113,8 @@ export class LessonQuizController {
   @Post(":lessonid")
   @ApiResponse({
     status: 200,
-    description: "Lesson Quiz added successfully",
-    schema: { $ref: getSchemaPath(ResponseBoolean) },
+    description: "Lesson Quiz added successfully: the data is the created row, with its id",
+    schema: { $ref: getSchemaPath(CreatedRowResponse) },
   })
   @ApiResponse({
     status: 400,
@@ -130,10 +137,10 @@ export class LessonQuizController {
     @Body() lessonquiz: LessonQuizCreate,
     @Request() payload: IRequest,
     @Org() org: OrgContext
-  ): Promise<ResponseBoolean> {
+  ): Promise<CreatedRowResponse> {
     // the lesson in the path is the caller's, or not found (as one that is not there): nothing is written
     await findOwnedLesson(org, lessonid);
-    await new LessonQuizBusiness(org).createLessonQuiz(
+    const created = await new LessonQuizBusiness(org).createLessonQuiz(
       {
         ...lessonquiz,
         lessonid,
@@ -144,7 +151,7 @@ export class LessonQuizController {
     );
     return {
       error: false,
-      data: true,
+      data: created,
     };
   }
 
@@ -371,6 +378,62 @@ export class LessonQuizController {
       },
       payload?.user
     );
+    return {
+      error: false,
+      data: true,
+    };
+  }
+
+  /**
+   * A partial edit: the name and the description the request names are laid over the stored row (PatchMergeInterceptor) and the
+   * rules and the update that follow are the `PUT`'s. The quiz's points, order, lesson and status are the stored ones and
+   * stay as they are.
+   */
+  @OrgPolicy("owned", { enforcedBy: "src/modules/lesson/lesson-page.spec.ts" })
+  @Patch(":lessonquizid")
+  @ApiBody({ type: LessonQuizPatch })
+  @ApiResponse({
+    status: 200,
+    description: "Lesson Quiz updated successfully",
+    schema: { $ref: getSchemaPath(ResponseBoolean) },
+  })
+  @ApiResponse({
+    status: 400,
+    description: "The body is empty, names a field that cannot be patched, or breaks a rule of the field",
+  })
+  @ApiResponse({
+    status: 404,
+    description: "The quiz is not found",
+  })
+  @ApiResponse({
+    status: 500,
+    description: "Server error",
+  })
+  @UseInterceptors(
+    new RejectPrototypeKeysInterceptor(),
+    new SchemaValidationInterceptor(patchlessonquiz),
+    new PatchMergeInterceptor("quiz", "lessonquizid", ["lessonid", "lessonquizname", "lessonquizdescription"], undefined, { deleted_at: null }),
+    new BusinessValidationInterceptor([DeleteLessonQuiz, LessonQuizExists])
+  )
+  @RequirePermissions(Permission.UPDATE_LESSONQUIZ)
+  @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: `lessonquizid`, type: () => String, required: true })
+  async patchquiz(
+    @Param("lessonquizid") lessonquizid: string,
+    @Body() lessonquiz: LessonQuizPatch & { lessonid: string },
+    @Request() payload: IRequest,
+    @Org() org: OrgContext
+  ): Promise<ResponseBoolean> {
+    // the points are not named: the update leaves them as stored (a quiz's points are the lesson's split, not an edit of its text)
+    await new LessonQuizBusiness(org).updateLessonQuiz(lessonquizid, {
+      lessonid: lessonquiz.lessonid,
+      lessonquizname: lessonquiz.lessonquizname ?? "",
+      lessonquizdescription: lessonquiz.lessonquizdescription ?? "",
+      lessonquizid,
+      lessonquizstatus: true,
+      lessonquizorder: 0,
+    }, payload?.user);
     return {
       error: false,
       data: true,
