@@ -265,6 +265,8 @@ describe("the points a lesson or level is saved with", () => {
     });
 
     it("saves a lesson pass mark of 0 and a pass mark equal to the total", async () => {
+      // a switched-on quiz shares the whole total, so the full total is reachable
+      db.add("lessonquizzes", { lessonquizid: "00000000-0000-4000-8000-0000000000e1", lessonid: LESSON, lessonquizname: "សំណួរ", lessonquizorder: 1, lessonquizstatus: true, points: 100 });
       expect((await send("put", `/lesson/${LESSON}`, lessonBody({ total_points: 100, passing_points: 0 }))).status).toBe(200);
       expect(row("lessons", "lessonid", LESSON)).toMatchObject({ total_points: 100, passing_points: 0 });
       expect((await send("put", `/lesson/${LESSON}`, lessonBody({ total_points: 100000, passing_points: 100000 }))).status).toBe(200);

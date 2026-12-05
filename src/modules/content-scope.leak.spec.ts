@@ -156,7 +156,7 @@ const seedTree = (t: Tree) => {
   db.add("grades", { gradeid: t.grade2, gradename: "Second " + t.tag, gradeorder: 2, gradestatus: true, curriculumid: t.curriculum, passing_points: 8 });
   db.add("levels", { levelid: t.level, levelname: t.names.level + t.tag, leveldescription: "ពិពណ៌នា", levelorder: 1, levelstatus: true, gradeid: t.grade, quiz_points: 100, passing_points: 0 });
   db.add("levels", { levelid: t.level2, levelname: "Second " + t.tag, levelorder: 2, levelstatus: true, gradeid: t.grade, quiz_points: 100, passing_points: 0, points: 50 });
-  db.add("lessons", { lessonid: t.lesson, lessonname: t.names.lesson + t.tag, lessondescription: "ពិពណ៌នា", lessonorder: 1, lessonstatus: true, levelid: t.level, total_points: 100, passing_points: 0 });
+  db.add("lessons", { lessonid: t.lesson, lessonname: t.names.lesson + t.tag, lessondescription: "ពិពណ៌នា", lessonorder: 1, lessonstatus: true, levelid: t.level, total_points: 100, passing_points: 1 });
   db.add("lessons", { lessonid: t.lesson2, lessonname: "Second " + t.tag, lessonorder: 2, lessonstatus: true, levelid: t.level, total_points: 100, passing_points: 0 });
   db.add("lessonpractices", { lessonpracticeid: t.practice, lessonid: t.lesson, lessonpracticename: "Practice " + t.tag, lessonpracticedescription: "ពិពណ៌នា", lessonpracticeorder: 1, lessonpracticestatus: true, points: 10 });
   db.add("lessonpractices", { lessonpracticeid: t.practice2, lessonid: t.lesson, lessonpracticename: "Second practice " + t.tag, lessonpracticedescription: "ពិពណ៌នា", lessonpracticeorder: 2, lessonpracticestatus: true, points: 10 });

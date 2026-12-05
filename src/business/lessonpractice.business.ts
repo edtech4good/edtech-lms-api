@@ -124,6 +124,8 @@ export class LessonPracticeBusiness {
                     { field: "lessonpracticeid", message: `${tempdt.lessonpracticename} still has ${held} ${held === 1 ? "question" : "questions"}. Remove ${held === 1 ? "it" : "them"} first.` },
                 ]);
             }
+            // removing the last switched-on row learners can earn from would leave the pass mark unreachable: refused before anything is deleted
+            if (tempdt.lessonpracticestatus) await new LessonBusiness().assertRemoveKeepsPassMark(tempdt.lessonid, { kind: "practice", id: tempdt.lessonpracticeid }, "lessonpracticeid", "practice");
             await tempdt.destroy();
             await touchRow(lessons, { lessonid: tempdt.lessonid });
             const lessonbusiness = new LessonBusiness();
@@ -137,9 +139,12 @@ export class LessonPracticeBusiness {
     activateLessonPractice = async (lessonpracticeid: string) => {
         const tempdt = await this.getLessonPracticeid(lessonpracticeid);
         if (tempdt) {
+            // a switched-off row that comes back with no points of its own is in effect added back: the points are shared out again (a row that still holds points keeps them)
+            const heldNone = !tempdt.points && !tempdt.lessonpracticestatus;
             tempdt.lessonpracticestatus = true;
             await tempdt.save({ fields: ['lessonpracticestatus'] });
             await touchRow(lessons, { lessonid: tempdt.lessonid });
+            if (heldNone) await new LessonBusiness().updatelearningpracticequiz(tempdt.lessonid);
             return true;
         } else {
             return false;
@@ -161,6 +166,8 @@ export class LessonPracticeBusiness {
     deactivateLessonPractice = async (lessonpracticeid: string) => {
         const tempdt = await this.getLessonPracticeid(lessonpracticeid);
         if (tempdt) {
+            // a row that learners earn from stays on when switching it off would leave the pass mark unreachable: refused before anything is written
+            if (tempdt.lessonpracticestatus) await new LessonBusiness().assertSwitchOffKeepsPassMark(tempdt.lessonid, { kind: "practice", id: tempdt.lessonpracticeid }, "lessonpracticeid", "practice");
             tempdt.lessonpracticestatus = false;
             await tempdt.save({ fields: ['lessonpracticestatus'] });
             await touchRow(lessons, { lessonid: tempdt.lessonid });
