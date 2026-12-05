@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Put,
   Request,
@@ -14,6 +15,7 @@ import {
 } from "@nestjs/common";
 import {
   ApiBearerAuth,
+  ApiBody,
   ApiExtraModels,
   ApiParam,
   ApiResponse,
@@ -29,6 +31,7 @@ import { IRequest } from "src/models";
 import { TokenType } from "src/models/enums";
 import { Permission } from "src/models/enums/permissions.enum";
 import { ResponseBoolean } from "src/models/ResponseBoolean";
+import { CreatedRowResponse } from "src/models/CreatedRowResponse";
 import { BusinessValidationInterceptor } from "../../interceptors/businessvalidation.interceptor";
 import {
   DeleteLesson,
@@ -40,7 +43,7 @@ import {
   getlessonpractice,
   updatelessonpractice,
   updateorderlessonpractice,
-  updatestatuslessonpractice, reorderlessonpractice
+  updatestatuslessonpractice, reorderlessonpractice, patchlessonpractice
 } from "./lesson.practice.request.validator";
 import { showlesson } from "./lesson.request.validator";
 import { LessonBase, LessonCreateResponse } from "./models/LessonBase";
@@ -52,12 +55,16 @@ import {
   LessonPracticesResponse,
 } from "./models/LessonPracticesResponse";
 import { LessonPracticesUpdate } from "./models/LessonPracticesUpdate";
+import { LessonPracticePatch } from "./models/LessonItemPatches";
+import { PatchMergeInterceptor } from "../../interceptors/patch-merge.interceptor";
+import { RejectPrototypeKeysInterceptor } from "src/interceptors/rejectprototypekeys.interceptor";
 import { LessonResponse } from "./models/LessonResponse";
 import { OrgPolicy } from "src/decorators/orgPolicy.decorator";
 import { assertSameOwner, ownerOfLesson, ownerOfPractice } from "src/business/content-owner";
 import { Org, OrgContext } from "src/decorators/org.decorator";
 import { assertInScope, findOwnedLesson } from "src/business/content-scope";
 
+@ApiExtraModels(CreatedRowResponse)
 @ApiExtraModels(LessonBase)
 @ApiExtraModels(LessonCreateResponse)
 @ApiExtraModels(LessonResponse)
@@ -143,8 +150,8 @@ export class LessonPracticeController {
   @Post(":lessonid")
   @ApiResponse({
     status: 200,
-    description: "Lesson Practice added successfully",
-    schema: { $ref: getSchemaPath(ResponseBoolean) },
+    description: "Lesson Practice added successfully: the data is the created row, with its id",
+    schema: { $ref: getSchemaPath(CreatedRowResponse) },
   })
   @ApiResponse({
     status: 400,
@@ -167,10 +174,10 @@ export class LessonPracticeController {
     @Body() lessonpractice: LessonPracticeCreate,
     @Request() payload: IRequest,
     @Org() org: OrgContext
-  ): Promise<ResponseBoolean> {
+  ): Promise<CreatedRowResponse> {
     // the lesson in the path is the caller's, or not found (as one that is not there): nothing is written
     await findOwnedLesson(org, lessonid);
-    await new LessonPracticeBusiness(org).createLessonPractice(
+    const created = await new LessonPracticeBusiness(org).createLessonPractice(
       {
         ...lessonpractice,
         lessonid,
@@ -181,7 +188,7 @@ export class LessonPracticeController {
     );
     return {
       error: false,
-      data: true,
+      data: created,
     };
   }
 
@@ -370,6 +377,62 @@ export class LessonPracticeController {
     assertSameOwner(await ownerOfPractice(lessonpracticeid), await ownerOfLesson(lessonpractice.lessonid));
     await new LessonPracticeBusiness(org).updateLessonPractice(lessonpracticeid, {
       ...lessonpractice,
+      lessonpracticeid,
+      lessonpracticestatus: true,
+      lessonpracticeorder: 0,
+    }, payload?.user);
+    return {
+      error: false,
+      data: true,
+    };
+  }
+
+  /**
+   * A partial edit: the name and the description the request names are laid over the stored row (PatchMergeInterceptor) and the
+   * rules and the update that follow are the `PUT`'s. The practice's points, order, lesson and status are the stored ones and
+   * stay as they are.
+   */
+  @OrgPolicy("owned", { enforcedBy: "src/modules/lesson/lesson-page.spec.ts" })
+  @Patch(":lessonpracticeid")
+  @ApiBody({ type: LessonPracticePatch })
+  @ApiResponse({
+    status: 200,
+    description: "Lesson Practice updated successfully",
+    schema: { $ref: getSchemaPath(ResponseBoolean) },
+  })
+  @ApiResponse({
+    status: 400,
+    description: "The body is empty, names a field that cannot be patched, or breaks a rule of the field",
+  })
+  @ApiResponse({
+    status: 404,
+    description: "The practice is not found",
+  })
+  @ApiResponse({
+    status: 500,
+    description: "Server error",
+  })
+  @UseInterceptors(
+    new RejectPrototypeKeysInterceptor(),
+    new SchemaValidationInterceptor(patchlessonpractice),
+    new PatchMergeInterceptor("practice", "lessonpracticeid", ["lessonid", "lessonpracticename", "lessonpracticedescription"], undefined, { deleted_at: null }),
+    new BusinessValidationInterceptor([DeleteLessonPractice, LessonPracticeExists])
+  )
+  @RequirePermissions(Permission.UPDATE_LESSONPRACTICE)
+  @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: `lessonpracticeid`, type: () => String, required: true })
+  async patchpractice(
+    @Param("lessonpracticeid") lessonpracticeid: string,
+    @Body() lessonpractice: LessonPracticePatch & { lessonid: string },
+    @Request() payload: IRequest,
+    @Org() org: OrgContext
+  ): Promise<ResponseBoolean> {
+    // the points are not named: the update leaves them as stored (a practice's points are the lesson's split, not an edit of its text)
+    await new LessonPracticeBusiness(org).updateLessonPractice(lessonpracticeid, {
+      lessonid: lessonpractice.lessonid,
+      lessonpracticename: lessonpractice.lessonpracticename ?? "",
+      lessonpracticedescription: lessonpractice.lessonpracticedescription ?? "",
       lessonpracticeid,
       lessonpracticestatus: true,
       lessonpracticeorder: 0,

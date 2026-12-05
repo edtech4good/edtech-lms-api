@@ -321,6 +321,8 @@ describe("writes that carry no edit time of their own stamp the row that owns th
     expect(await afterWrite(() => new LessonLearningBusiness().deleteLessonLearning(LN1))).toEqual(L1_CHANGED);
     db.install();
     seed();
+    // a practice that still has questions is not deleted: its questions are removed first
+    db.tables.lessonpracticequestions = [];
     expect(await afterWrite(() => new LessonPracticeBusiness().deleteLessonPractice(PR1))).toEqual(L1_CHANGED);
   });
 

@@ -30,17 +30,17 @@ pending routes are pinned in
 
 Pending refers only to the organisation boundary; every route keeps the authentication and permission guards shown in the Guards column.
 
-Of **324** routes, **312** are enforced (by a guard: self, global, and platform routes with `PlatformGuard`; or, for an owned or server route, by the spec it names), **12** are not applicable (public) and **0** are pending.
+Of **329** routes, **317** are enforced (by a guard: self, global, and platform routes with `PlatformGuard`; or, for an owned or server route, by the spec it names), **12** are not applicable (public) and **0** are pending.
 
 | Policy | Routes | Enforced | Not applicable | Pending |
 |---|---|---|---|---|
 | public | 12 | 0 | 12 | 0 |
 | self | 5 | 5 | 0 | 0 |
-| owned | 284 | 284 | 0 | 0 |
+| owned | 289 | 289 | 0 | 0 |
 | platform | 18 | 18 | 0 | 0 |
 | server | 0 | 0 | 0 | 0 |
 | global | 5 | 5 | 0 | 0 |
-| **all** | **324** | **312** | **12** | **0** |
+| **all** | **329** | **317** | **12** | **0** |
 
 ## Policies
 
@@ -165,6 +165,7 @@ Routes admitting the API key: 12. Routes admitting a school-user token: 7.
 | PUT | `/lesson/:lessonid` | LessonController.update | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lesson] |  |
 | PUT | `/lesson/activate/:lessonid` | LessonController.activate | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lesson] |  |
 | GET | `/lesson/all` | LessonController.getAllLessons | owned | yes | `src/modules/content-scope.leak.spec.ts` |  | yes | AccessGuard(ACCESS) |  |
+| GET | `/lesson/content/:lessonid` | LessonController.content | owned | yes | `src/modules/lesson/lesson-page.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[view_lesson] |  |
 | POST | `/lesson/create` | LessonController.create | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[create_lesson] |  |
 | PUT | `/lesson/deactivate/:lessonid` | LessonController.deactivate | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lesson] |  |
 | PUT | `/lesson/reorder/:levelid` | LessonController.reorderlessons | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lesson] |  |
@@ -173,6 +174,7 @@ Routes admitting the API key: 12. Routes admitting a school-user token: 7.
 | POST | `/lesson/learning/:lessonid` | LessonLearningController.addlearning | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[create_lessonlearning] |  |
 | GET | `/lesson/learning/:lessonid/:lessonlearningid` | LessonLearningController.getlearningbyid | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[view_lessonlearning] |  |
 | DELETE | `/lesson/learning/:lessonlearningid` | LessonLearningController.deletelearning | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[delete_lessonlearning] |  |
+| PATCH | `/lesson/learning/:lessonlearningid` | LessonLearningController.patchlearning | owned | yes | `src/modules/lesson/lesson-page.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonlearning] |  |
 | PUT | `/lesson/learning/:lessonlearningid` | LessonLearningController.updatelearning | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonlearning] |  |
 | PUT | `/lesson/learning/activate/:lessonlearningid` | LessonLearningController.activatelearning | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonlearning] |  |
 | PUT | `/lesson/learning/deactivate/:lessonlearningid` | LessonLearningController.deactivatelearning | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonlearning] |  |
@@ -182,15 +184,17 @@ Routes admitting the API key: 12. Routes admitting a school-user token: 7.
 | POST | `/lesson/plan/:lessonid` | LessonPlanController.addplan | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[create_lessonlearning] |  |
 | GET | `/lesson/plan/:lessonid/:lessonplanid` | LessonPlanController.getplanbyid | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[view_lessonlearning] |  |
 | DELETE | `/lesson/plan/:lessonplanid` | LessonPlanController.deleteplan | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[delete_lessonlearning] |  |
+| PATCH | `/lesson/plan/:lessonplanid` | LessonPlanController.patchplan | owned | yes | `src/modules/lesson/lesson-page.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonlearning] |  |
 | PUT | `/lesson/plan/:lessonplanid` | LessonPlanController.updatelearning | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonlearning] |  |
-| PUT | `/lesson/plan/activate/:lessonlearningid` | LessonPlanController.activatelearning | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonlearning] |  |
-| PUT | `/lesson/plan/deactivate/:lessonlearningid` | LessonPlanController.deactivatelearning | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonlearning] |  |
+| PUT | `/lesson/plan/activate/:lessonplanid` | LessonPlanController.activateplan | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonlearning] |  |
+| PUT | `/lesson/plan/deactivate/:lessonplanid` | LessonPlanController.deactivateplan | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonlearning] |  |
 | PUT | `/lesson/plan/order/:lessonlearningid/:lessonlearningorder` | LessonPlanController.orderlearning | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonlearning] |  |
 | PUT | `/lesson/plan/reorder/:lessonid` | LessonPlanController.reorderplans | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonlearning] |  |
 | GET | `/lesson/practice/:lessonid` | LessonPracticeController.getpractice | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[view_lessonpractice] |  |
 | POST | `/lesson/practice/:lessonid` | LessonPracticeController.addpractice | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[create_lessonpractice] |  |
 | GET | `/lesson/practice/:lessonid/:lessonpracticeid` | LessonPracticeController.getpracticebyid | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[view_lessonpractice] |  |
 | DELETE | `/lesson/practice/:lessonpracticeid` | LessonPracticeController.deletepractice | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[delete_lessonpractice] |  |
+| PATCH | `/lesson/practice/:lessonpracticeid` | LessonPracticeController.patchpractice | owned | yes | `src/modules/lesson/lesson-page.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonpractice] |  |
 | PUT | `/lesson/practice/:lessonpracticeid` | LessonPracticeController.updatepractice | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonpractice] |  |
 | PUT | `/lesson/practice/activate/:lessonpracticeid` | LessonPracticeController.activatepractice | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonpractice] |  |
 | PUT | `/lesson/practice/deactivate/:lessonpracticeid` | LessonPracticeController.deactivatepractice | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonpractice] |  |
@@ -207,6 +211,7 @@ Routes admitting the API key: 12. Routes admitting a school-user token: 7.
 | POST | `/lesson/quiz/:lessonid` | LessonQuizController.addquiz | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[create_lessonquiz] |  |
 | GET | `/lesson/quiz/:lessonid/:lessonquizid` | LessonQuizController.getquizbyid | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[view_lessonquiz] |  |
 | DELETE | `/lesson/quiz/:lessonquizid` | LessonQuizController.deletequiz | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[delete_lessonquiz] |  |
+| PATCH | `/lesson/quiz/:lessonquizid` | LessonQuizController.patchquiz | owned | yes | `src/modules/lesson/lesson-page.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonquiz] |  |
 | PUT | `/lesson/quiz/:lessonquizid` | LessonQuizController.updatequiz | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonquiz] |  |
 | PUT | `/lesson/quiz/activate/:lessonquizid` | LessonQuizController.activatequiz | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonquiz] |  |
 | PUT | `/lesson/quiz/deactivate/:lessonquizid` | LessonQuizController.deactivatequiz | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_lessonquiz] |  |
