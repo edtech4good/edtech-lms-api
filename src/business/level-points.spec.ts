@@ -175,6 +175,8 @@ describe("a level's points follow every change to its lessons", () => {
   });
 
   it("switching a lesson off takes it out, switching it on puts it back", async () => {
+    // a switched-on quiz holds the lesson's points, so the lesson can be switched back on
+    db.add("lessonquizzes", { lessonquizid: id(61), lessonid: id(21), lessonquizname: "q", lessonquizorder: 1, lessonquizstatus: true, points: 100 });
     expect(await new LessonBusiness().deavtivateLesson(id(21))).toBe(true);
     expect(points("levels", "levelid", V1)).toBe(20);
     expect(points("grades", "gradeid", G1)).toBe(140);
