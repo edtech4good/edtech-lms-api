@@ -63,6 +63,8 @@ export const readModuleQuizContent = async (org: OrgContext, levelid: string): P
     grade ? curriculums.findOne({ where: { curriculumid: grade.curriculumid }, attributes: ["curriculumid", "curriculumname"] }) : null,
     readQuestionFacts(org, links.map((l) => l.questionid)),
     // a tie to a lesson of another module is still named; one of another organisation is read as a lesson that is not there
+    // An existing tie can point outside `lessons[]` (a deleted lesson, or one of another module): it is named here, not filtered, and
+    // the admin shows it as the current value. A new tie may only name a lesson of `lessons[]` (setlesson refuses the rest).
     tiedIds.length > 0
       ? lessons.findAll({ where: await andScope(org, "lesson", { lessonid: { [Op.in]: tiedIds } }), attributes: ["lessonid", "lessonname"] })
       : [],

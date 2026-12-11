@@ -236,10 +236,22 @@ describe("attaching refuses a cross-owner link", () => {
     it("a row whose own ends disagree is judged by both: a lesson of Y cannot be set on a row of X, whatever the question's owner", async () => {
       const row = uid();
       db.add("levelquizquestions", { levelquizquestionid: row, levelid: fx[X].level, questionid: fx.null.question });
-      expect((await call("put", `/level/quiz/question/setlesson/${row}`, { lessonid: fx[Y].lesson })).status).toBe(400);
+      const refusedY = await call("put", `/level/quiz/question/setlesson/${row}`, { lessonid: fx[Y].lesson });
+      expect(refusedY.status).toBe(400);
+      // refused by the owner rule (not by the same-module rule that also refuses a lesson of another organisation)
+      expect(refusedY.body.errormessage).toBe(MESSAGE);
       expect(db.snapshot()).toEqual(before);
       expect((await call("put", `/level/quiz/question/setlesson/${row}`, { lessonid: fx[X].lesson })).status).toBe(200);
       expect(db.snapshot()).not.toEqual(before);
+    });
+
+    it("...and by the question end alone, with the lesson of the row's own module: a row on X's level whose question is Y's takes no lesson", async () => {
+      const row = uid();
+      db.add("levelquizquestions", { levelquizquestionid: row, levelid: fx[X].level, questionid: fx[Y].question });
+      const res = await call("put", `/level/quiz/question/setlesson/${row}`, { lessonid: fx[X].lesson });
+      expect(res.status).toBe(400);
+      expect(res.body.errormessage).toBe(MESSAGE);
+      expect(db.snapshot()).toEqual(before);
     });
 
     it("...and by the question end alone: a row on an unowned level whose question is X's takes no lesson of Y", async () => {

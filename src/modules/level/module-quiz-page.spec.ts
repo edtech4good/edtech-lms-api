@@ -222,6 +222,21 @@ describe("the module quiz page's routes", () => {
       expect(res.body.fields).toEqual([{ field: "lessonid", message: "That lesson is not in this module." }]);
       expect(db.snapshot()).toEqual(before);
     });
+    it("refuses a lesson of the same module that is deleted (isdeleted), on lessonid, and writes nothing", async () => {
+      const before = db.snapshot();
+      const res = await put(LQ1, L3);
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "lessonid", message: "That lesson has been deleted." }]);
+      expect(db.snapshot()).toEqual(before);
+    });
+    it("refuses a lesson of the same module that is deleted (deleted_at), on lessonid, and writes nothing", async () => {
+      db.tables.lessons.find((l) => l.lessonid === L2)!.deleted_at = new Date("2026-12-01T00:00:00.000Z");
+      const before = db.snapshot();
+      const res = await put(LQ1, L2);
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "lessonid", message: "That lesson has been deleted." }]);
+      expect(db.snapshot()).toEqual(before);
+    });
     it("a lesson that is left out of the body is 400, not a clear", async () => {
       const before = db.snapshot();
       const res = await call("put", `/level/quiz/question/setlesson/${LQ1}`, {});

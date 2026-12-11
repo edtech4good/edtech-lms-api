@@ -241,16 +241,19 @@ export class LevelQuizQuestionBusiness {
     };
 
     /**
-     * Ties a module-quiz question to one of the module's lessons, or clears the tie (`null`). A lesson of another module is refused
+     * Ties a module-quiz question to one of the module's lessons, or clears the tie (`null`). A lesson of another module, or one that is deleted, is refused
      * (400, on `lessonid`) before anything is written. The level is stamped: the link carries no edit time of its own.
      */
     setlesson = async (levelquizquestionid: string, lessonid: string | null) => {
         const tempdt = await this.getLevelQuizQuestionid(levelquizquestionid);
         if (!tempdt) return false;
         if (lessonid !== null) {
-            const lesson = await lessons.findOne({ where: { lessonid }, attributes: ['lessonid', 'levelid'] });
+            const lesson = await lessons.findOne({ where: { lessonid }, attributes: ['lessonid', 'levelid', 'isdeleted', 'deleted_at'] });
             if (!lesson || lesson.levelid !== tempdt.levelid) {
                 throw new ValidationException([{ field: 'lessonid', message: 'That lesson is not in this module.' }]);
+            }
+            if (lesson.isdeleted || lesson.deleted_at) {
+                throw new ValidationException([{ field: 'lessonid', message: 'That lesson has been deleted.' }]);
             }
         }
         // a cleared tie is stored as NULL; the model types the column as optional, never null
