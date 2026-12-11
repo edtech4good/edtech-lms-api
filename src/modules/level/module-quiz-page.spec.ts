@@ -199,4 +199,41 @@ describe("the module quiz page's routes", () => {
       expect((await call("get", `/level/quiz/content/${V}`, undefined, bearer(X, ["view_lesson"]))).status).toBe(403);
     });
   });
+
+  describe("PUT /level/quiz/question/setlesson/:levelquizquestionid", () => {
+    const put = (linkid: string, lessonid: unknown, token = asX) => call("put", `/level/quiz/question/setlesson/${linkid}`, { lessonid }, token);
+
+    it("clears a tie when the lesson is null", async () => {
+      expect(linkOf(LQ1).lessonid).toBe(L1);
+      const res = await put(LQ1, null);
+      expect(res.status).toBe(200);
+      expect(linkOf(LQ1).lessonid).toBeNull();
+      expect((await call("get", `/level/quiz/content/${V}`)).body.data.questions.find((q: { id: string }) => q.id === LQ1).lesson).toBeNull();
+    });
+    it("accepts a lesson of the same module", async () => {
+      const res = await put(LQ2, L2);
+      expect(res.status).toBe(200);
+      expect(linkOf(LQ2).lessonid).toBe(L2);
+    });
+    it("refuses a lesson of another module of the same curriculum, on lessonid, and writes nothing", async () => {
+      const before = db.snapshot();
+      const res = await put(LQ1, LB);
+      expect(res.status).toBe(400);
+      expect(res.body.fields).toEqual([{ field: "lessonid", message: "That lesson is not in this module." }]);
+      expect(db.snapshot()).toEqual(before);
+    });
+    it("a lesson that is left out of the body is 400, not a clear", async () => {
+      const before = db.snapshot();
+      const res = await call("put", `/level/quiz/question/setlesson/${LQ1}`, {});
+      expect(res.status).toBe(400);
+      expect(db.snapshot()).toEqual(before);
+    });
+    it("another organisation's link and another organisation's lesson are refused as an absent one is, and a clear needs the link to be the caller's", async () => {
+      const before = db.snapshot();
+      expect(said(await put(LQY, null))).toEqual(said(await put(MISSING, null)));
+      expect((await put(LQY, null)).status).toBe(400);
+      expect((await put(LQ1, LY)).status).toBe(404);
+      expect(db.snapshot()).toEqual(before);
+    });
+  });
 });

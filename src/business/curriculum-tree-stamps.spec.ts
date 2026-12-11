@@ -149,6 +149,7 @@ const CASES: Case[] = [
   { name: "level quiz question off", owner: ["levels", "levelid", V1], run: () => new LevelQuizQuestionBusiness().deactivateLevelQuizQuestion(LQ2) },
   { name: "level quiz question delete", owner: ["levels", "levelid", V1], run: () => new LevelQuizQuestionBusiness().deleteLevelQuizQuestion(LQ1) },
   { name: "level quiz question set lesson", owner: ["levels", "levelid", V1], run: () => new LevelQuizQuestionBusiness().setlesson(LQ1, L1) },
+  { name: "level quiz question clear lesson", owner: ["levels", "levelid", V1], run: () => new LevelQuizQuestionBusiness().setlesson(LQ1, null) },
   { name: "level quiz questions reorder in one call", owner: ["levels", "levelid", V1], run: () => new LevelQuizQuestionBusiness(org).reorderLevelQuizQuestions(V1, [LQ2, LQ1]) },
   // a lesson's plans in one call: each plan is stamped (below) and so is the lesson
   { name: "plans reorder in one call", owner: ["lessons", "lessonid", L1], run: () => new LessonPlanBusiness(org).reorderLessonPlans(L1, [PL2, PL1]) },

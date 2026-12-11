@@ -24,3 +24,13 @@ export const updateorderlevelquizquestion: RequestValidator = ({
   }),
 });
 export const reorderlevelquizquestion: RequestValidator = reorderList("levelid", "Level ID", "levelquizquestionids", "Level Quiz Question IDs");
+
+// the lesson is a lesson id, or null to clear the tie; leaving it out is refused rather than read as a clear
+export const setlessonlevelquizquestion: RequestValidator = ({
+  params: joi.object().keys({
+    levelquizquestionid: joi.string().required().uuid().label('Level Quiz Question ID'),
+  }),
+  body: joi.object().keys({
+    lessonid: joi.string().uuid().allow(null).required().label('Lesson ID'),
+  }),
+});
