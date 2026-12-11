@@ -178,6 +178,8 @@ describe("attaching refuses a cross-owner link", () => {
     send: (parent: Fx, other: Fx) => ReturnType<typeof call>,
     created = true,
     stored?: (parent: Fx, other: Fx) => Stored,
+    /** The attached row must also be in the parent's own module: where the owners agree only by one being unowned, that refuses. */
+    sameModuleOnly = false,
   ) =>
     describe(name, () => {
       it.each(OWNERS)("%s", async (_label, parentOwner, otherOwner, allowed) => {
@@ -185,7 +187,12 @@ describe("attaching refuses a cross-owner link", () => {
         const parent = fixtureOf(parentOwner);
         const other = parentOwner === otherOwner ? makeFixture(otherOwner) : fixtureOf(otherOwner);
         const res = await send(parent, other);
-        if (allowed) {
+        if (allowed && sameModuleOnly && parentOwner !== other.owner) {
+          // the owners do not clash, but the lesson is another module's (a lesson has the owner of its own module)
+          expect(res.status).toBe(400);
+          expect(res.body.fields).toEqual([{ field: "lessonid", message: "That lesson is not in this module." }]);
+          expect(db.snapshot()).toEqual(before);
+        } else if (allowed) {
           expect(res.status).toBe(200);
           if (created) expect(db.createdIn(table).length).toBeGreaterThan(0);
           else {
@@ -221,8 +228,10 @@ describe("attaching refuses a cross-owner link", () => {
     matrix("PUT /level/quiz/question/setlesson/:id", "levelquizquestions", (rowOwner, lessonFx) => {
       row = uid();
       db.add("levelquizquestions", { levelquizquestionid: row, levelid: rowOwner.level, questionid: rowOwner.question });
+      // a lesson can only be tied inside its own module: where the two owners are the same, the lesson is one of the row's module
+      if (rowOwner.owner === lessonFx.owner) db.tables.lessons.find((l) => l.lessonid === lessonFx.lesson)!.levelid = rowOwner.level;
       return call("put", `/level/quiz/question/setlesson/${row}`, { lessonid: lessonFx.lesson });
-    }, false, (_rowOwner, lessonFx) => ({ table: "levelquizquestions", key: "levelquizquestionid", id: row, column: "lessonid", expected: lessonFx.lesson }));
+    }, false, (_rowOwner, lessonFx) => ({ table: "levelquizquestions", key: "levelquizquestionid", id: row, column: "lessonid", expected: lessonFx.lesson }), true);
 
     it("a row whose own ends disagree is judged by both: a lesson of Y cannot be set on a row of X, whatever the question's owner", async () => {
       const row = uid();
@@ -238,7 +247,12 @@ describe("attaching refuses a cross-owner link", () => {
       db.add("levelquizquestions", { levelquizquestionid: row, levelid: fx.null.level, questionid: fx[X].question });
       expect((await call("put", `/level/quiz/question/setlesson/${row}`, { lessonid: fx[Y].lesson })).status).toBe(400);
       expect(db.snapshot()).toEqual(before);
-      expect((await call("put", `/level/quiz/question/setlesson/${row}`, { lessonid: fx[X].lesson })).status).toBe(200);
+      // a lesson of the row's own (unowned) module is allowed whatever the question's owner; X's lesson is another module's
+      const own = uid();
+      db.add("lessons", { lessonid: own, levelid: fx.null.level });
+      expect((await call("put", `/level/quiz/question/setlesson/${row}`, { lessonid: fx[X].lesson })).status).toBe(400);
+      expect(db.snapshot()).toEqual(before);
+      expect((await call("put", `/level/quiz/question/setlesson/${row}`, { lessonid: own })).status).toBe(200);
       expect(db.snapshot()).not.toEqual(before);
     });
   });
