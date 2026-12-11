@@ -30,17 +30,17 @@ pending routes are pinned in
 
 Pending refers only to the organisation boundary; every route keeps the authentication and permission guards shown in the Guards column.
 
-Of **329** routes, **317** are enforced (by a guard: self, global, and platform routes with `PlatformGuard`; or, for an owned or server route, by the spec it names), **12** are not applicable (public) and **0** are pending.
+Of **330** routes, **318** are enforced (by a guard: self, global, and platform routes with `PlatformGuard`; or, for an owned or server route, by the spec it names), **12** are not applicable (public) and **0** are pending.
 
 | Policy | Routes | Enforced | Not applicable | Pending |
 |---|---|---|---|---|
 | public | 12 | 0 | 12 | 0 |
 | self | 5 | 5 | 0 | 0 |
-| owned | 289 | 289 | 0 | 0 |
+| owned | 290 | 290 | 0 | 0 |
 | platform | 18 | 18 | 0 | 0 |
 | server | 0 | 0 | 0 | 0 |
 | global | 5 | 5 | 0 | 0 |
-| **all** | **329** | **317** | **12** | **0** |
+| **all** | **330** | **318** | **12** | **0** |
 
 ## Policies
 
@@ -235,6 +235,7 @@ Routes admitting the API key: 12. Routes admitting a school-user token: 7.
 | PUT | `/level/deactivate/:levelid` | LevelController.deactivate | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_level] |  |
 | PUT | `/level/reorder/:gradeid` | LevelController.reorderlevels | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_level] |  |
 | POST | `/level/update_quiz_points` | LevelController.autoupdatelessonprogresspoints | platform | yes |  |  |  | AccessGuard(ACCESS), PlatformGuard, CheckPermissionsGuard[update_level] | Bulk recompute across all organisations; platform only. |
+| GET | `/level/quiz/content/:levelid` | LevelQuizContentController.content | owned | yes | `src/modules/level/module-quiz-page.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[view_level_quiz] |  |
 | GET | `/level/quiz/question/:levelid` | LevelQuizQuestionController.getquizquestion | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[view_level_quiz] |  |
 | POST | `/level/quiz/question/:levelid/:questionid/:levelquizquestionorder` | LevelQuizQuestionController.addquizquestion | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[create_level_quiz_question] |  |
 | DELETE | `/level/quiz/question/:levelquizquestionid` | LevelQuizQuestionController.deletequizquestion | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[delete_level_quiz_question] |  |

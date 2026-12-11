@@ -8,8 +8,8 @@ import { lessonpractices } from "src/models/data-models/lessonpractices";
 import { lessonquizquestions } from "src/models/data-models/lessonquizquestions";
 import { lessonquizzes } from "src/models/data-models/lessonquizzes";
 import { levels } from "src/models/data-models/levels";
-import { questions } from "src/models/data-models/questions";
 import { andScope, findOwnedLesson } from "./content-scope";
+import { readQuestionFacts } from "./question-facts";
 
 /** A question as a practice or a quiz lists it: the link, then what the question says about itself. */
 export interface LessonContentQuestion {
@@ -121,19 +121,13 @@ export const readLessonContent = async (org: OrgContext, lessonid: string): Prom
   ]);
   const questionIds = [...new Set([...practiceLinks, ...quizLinks].map((l) => l.questionid))];
   const documentIds = [...new Set([...learningRows, ...planRows].map((r) => r.documentid).filter((d): d is string => typeof d === "string"))];
-  const [questionRows, documentRows] = await Promise.all([
-    questionIds.length > 0
-      ? questions.findAll({
-          // a question of another organisation (or an unowned one) is read as one that is not there: its link is still listed
-          where: await andScope(org, "question", { questionid: { [Op.in]: questionIds } }),
-          attributes: ["questionid", "questionidentifier", "questiontext", "templatetypeid", "questionstatus", "isdeleted"],
-        })
-      : [],
+  const [questionOf, documentRows] = await Promise.all([
+    // a question of another organisation (or an unowned one) is read as one that is not there: its link is still listed
+    readQuestionFacts(org, questionIds),
     documentIds.length > 0
       ? documents.findAll({ where: await andScope(org, "document", { documentid: { [Op.in]: documentIds } }), attributes: ["documentid", "documentname", "documenttitle", "documenttypeid"] })
       : [],
   ]);
-  const questionById = new Map(questionRows.map((q) => [q.questionid, q]));
   const documentById = new Map(documentRows.map((d) => [d.documentid, d]));
   const documentOf = (documentid: string | null | undefined) => {
     const doc = typeof documentid === "string" ? documentById.get(documentid) : undefined;
@@ -144,18 +138,6 @@ export const readLessonContent = async (org: OrgContext, lessonid: string): Prom
       documenttypeid: doc?.documenttypeid ?? null,
     };
   };
-  const questionOf = (link: { questionid: string }) => {
-    const q = questionById.get(link.questionid);
-    return {
-      questionid: link.questionid,
-      questionidentifier: q?.questionidentifier ?? null,
-      questiontext: q?.questiontext ?? null,
-      templatetypeid: q?.templatetypeid ?? null,
-      questionstatus: q?.questionstatus ?? null,
-      isdeleted: q?.isdeleted ?? null,
-    };
-  };
-
   return {
     lessonid: lesson.lessonid,
     levelid: lesson.levelid,
@@ -197,7 +179,7 @@ export const readLessonContent = async (org: OrgContext, lessonid: string): Prom
             id: l.lessonpracticequestionid,
             status: l.lessonpracticequestionstatus,
             order: l.lessonpracticequestionorder,
-            ...questionOf(l),
+            ...questionOf(l.questionid),
           })),
       })),
     quizzes: [...quizRows]
@@ -216,7 +198,7 @@ export const readLessonContent = async (org: OrgContext, lessonid: string): Prom
             id: l.lessonquizquestionid,
             status: l.lessonquizquestionstatus,
             order: l.lessonquizquestionorder,
-            ...questionOf(l),
+            ...questionOf(l.questionid),
           })),
       })),
     plans: [...planRows]
