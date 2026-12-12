@@ -203,34 +203,39 @@ describe("a module's image", () => {
 
   describe("a failure of the image store", () => {
     // a storage 403 must never reach the browser as "not allowed", nor a storage 404 as "not found"
-    const failures: Array<[string, { statusCode: number; code: string }]> = [
+    type Fail = { statusCode?: number; code: string };
+    const failures: Array<[string, Fail]> = [
       ["a 403", { statusCode: 403, code: "AccessDenied" }],
       ["a 500", { statusCode: 500, code: "InternalError" }],
       ["a 404", { statusCode: 404, code: "NoSuchBucket" }],
+      ["a timeout with no status", { code: "TimeoutError" }],
     ];
+    const REFUSED = "The image store refused the change. Nothing was changed.";
+    const UNSURE = "The image store didn't answer. The image may or may not have changed. Reload the page to check.";
+    const writeSays = (f: Fail) => (f.statusCode !== undefined && f.statusCode >= 400 && f.statusCode < 500 ? REFUSED : UNSURE);
     const SECRET = "https://bucket.example/level-secret-key?X-Amz-Signature=abc";
-    const failure = (f: { statusCode: number; code: string }) => Object.assign(new Error(`${f.code} ${SECRET}`), f);
+    const failure = (f: Fail) => Object.assign(new Error(`${f.code} ${SECRET}`), f);
     let logged: jest.SpyInstance;
     beforeEach(() => {
       logged = jest.spyOn(Logger, "error").mockImplementation(() => Logger);
     });
     const body = (res: { body: Record<string, unknown> }) => JSON.stringify(res.body);
 
-    it.each(failures)("answers 502 when the upload meets %s, says nothing was changed, and logs only the code", async (_n, f) => {
+    it.each(failures)("answers 502 when the upload meets %s, says whether it was changed, and logs only the code", async (_n, f) => {
       uploadS3.mockRejectedValue(failure(f));
       const res = await upload(V, jpgBytes());
       expect(res.status).toBe(502);
-      expect(res.body.errormessage).toBe("The image store didn't answer. Nothing was changed.");
+      expect(res.body.errormessage).toBe(writeSays(f));
       expect(body(res)).not.toContain(SECRET);
       expect(JSON.stringify(logged.mock.calls)).toContain(f.code);
       expect(JSON.stringify(logged.mock.calls)).not.toContain(SECRET);
       expect(JSON.stringify(logged.mock.calls)).not.toContain(`level-${V}`);
     });
-    it.each(failures)("answers 502 when the removal meets %s, and says nothing was changed", async (_n, f) => {
+    it.each(failures)("answers 502 when the removal meets %s, and says whether it was changed", async (_n, f) => {
       deleteS3Object.mockRejectedValue(failure(f));
       const res = await call("delete", V);
       expect(res.status).toBe(502);
-      expect(res.body.errormessage).toBe("The image store didn't answer. Nothing was changed.");
+      expect(res.body.errormessage).toBe(writeSays(f));
       expect(body(res)).not.toContain(SECRET);
       expect(JSON.stringify(logged.mock.calls)).toContain(f.code);
     });
