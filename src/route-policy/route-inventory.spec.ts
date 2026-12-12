@@ -56,11 +56,11 @@ import {
 
 // Pinned on purpose. When you add or remove a route, update these numbers AND
 // run `npm run routes:policy -- --write` to refresh the committed files.
-const EXPECTED_TOTAL = 307;
+const EXPECTED_TOTAL = 321;
 const EXPECTED_BY_POLICY = {
   public: 11,
   self: 5,
-  owned: 268,
+  owned: 282,
   platform: 18,
   server: 0,
   global: 5,
@@ -69,13 +69,13 @@ const EXPECTED_BY_POLICY = {
 // How the routes divide by enforcement, stated explicitly (they sum to the
 // total):
 //  - enforced: by a guard (self 5 + global 5 + platform with PlatformGuard 18
-//    = 28), or, for an owned or server route, by the spec it names (268 owned,
-//    listed below, + 0 server = 268) = 296
+//    = 28), or, for an owned or server route, by the spec it names (282 owned,
+//    listed below, + 0 server = 282) = 310
 //  - not applicable (public): 11
 //  - pending the organisation boundary: owned or server without a proving spec
 //    0 + platform without PlatformGuard 0 = 0
 const EXPECTED_ENFORCED_BY_GUARD = 28;
-const EXPECTED_ENFORCED_BY_SPEC = 268;
+const EXPECTED_ENFORCED_BY_SPEC = 282;
 const EXPECTED_ENFORCED = EXPECTED_ENFORCED_BY_GUARD + EXPECTED_ENFORCED_BY_SPEC;
 const EXPECTED_NOT_APPLICABLE = 11;
 const EXPECTED_PENDING = 0;
@@ -137,6 +137,7 @@ const EXPECTED_OWNED_ENFORCED = [
   "GET /grade/curriculum/:curriculumid",
   "GET /lesson/:lessonid",
   "GET /lesson/all",
+  "GET /lesson/content/:lessonid",
   "GET /lesson/learning/:lessonid",
   "GET /lesson/learning/:lessonid/:lessonlearningid",
   "GET /lesson/plan/:lessonid",
@@ -189,6 +190,14 @@ const EXPECTED_OWNED_ENFORCED = [
   "GET /sync/content",
   "GET /translations/:tablename/:rowid",
   "GET /user/:lmsuserid",
+  "PATCH /curriculum/:curriculumid",
+  "PATCH /grade/:gradeid",
+  "PATCH /lesson/:lessonid",
+  "PATCH /lesson/learning/:lessonlearningid",
+  "PATCH /lesson/plan/:lessonplanid",
+  "PATCH /lesson/practice/:lessonpracticeid",
+  "PATCH /lesson/quiz/:lessonquizid",
+  "PATCH /level/:levelid",
   "POST /baselinequestion/clone",
   "POST /baselinequestion/create",
   "POST /country",
@@ -261,8 +270,8 @@ const EXPECTED_OWNED_ENFORCED = [
   "POST /standard",
   "POST /standard/create",
   "POST /student",
-  "POST /student/create",
   "POST /student/:schooluserid/remove",
+  "POST /student/create",
   "POST /student/one",
   "POST /subject",
   "POST /subject/create",
@@ -274,7 +283,6 @@ const EXPECTED_OWNED_ENFORCED = [
   "POST /teacher/one",
   "POST /user",
   "POST /user/create",
-  "PUT /log/import",
   "PUT /baselinequestion/activate/:baselinequestionid",
   "PUT /baselinequestion/deactivate/:baselinequestionid",
   "PUT /baselinequestion/order/:baselinequestionid/:baselinequestionorder",
@@ -296,24 +304,25 @@ const EXPECTED_OWNED_ENFORCED = [
   "PUT /lesson/:lessonid",
   "PUT /lesson/activate/:lessonid",
   "PUT /lesson/deactivate/:lessonid",
-  "PUT /lesson/reorder/:levelid",
   "PUT /lesson/learning/:lessonlearningid",
   "PUT /lesson/learning/activate/:lessonlearningid",
   "PUT /lesson/learning/deactivate/:lessonlearningid",
   "PUT /lesson/learning/order/:lessonlearningid/:lessonlearningorder",
   "PUT /lesson/learning/reorder/:lessonid",
   "PUT /lesson/plan/:lessonplanid",
-  "PUT /lesson/plan/activate/:lessonlearningid",
-  "PUT /lesson/plan/deactivate/:lessonlearningid",
+  "PUT /lesson/plan/activate/:lessonplanid",
+  "PUT /lesson/plan/deactivate/:lessonplanid",
   "PUT /lesson/plan/order/:lessonlearningid/:lessonlearningorder",
+  "PUT /lesson/plan/reorder/:lessonid",
   "PUT /lesson/practice/:lessonpracticeid",
   "PUT /lesson/practice/activate/:lessonpracticeid",
   "PUT /lesson/practice/deactivate/:lessonpracticeid",
   "PUT /lesson/practice/order/:lessonpracticeid/:lessonpracticeorder",
-  "PUT /lesson/practice/reorder/:lessonid",
   "PUT /lesson/practice/question/activate/:lessonpracticequestionid",
   "PUT /lesson/practice/question/deactivate/:lessonpracticequestionid",
   "PUT /lesson/practice/question/order/:lessonpracticequestionid/:lessonpracticequestionorder",
+  "PUT /lesson/practice/question/reorder/:lessonpracticeid",
+  "PUT /lesson/practice/reorder/:lessonid",
   "PUT /lesson/quiz/:lessonquizid",
   "PUT /lesson/quiz/activate/:lessonquizid",
   "PUT /lesson/quiz/deactivate/:lessonquizid",
@@ -321,15 +330,20 @@ const EXPECTED_OWNED_ENFORCED = [
   "PUT /lesson/quiz/question/activate/:lessonquizquestionid",
   "PUT /lesson/quiz/question/deactivate/:lessonquizquestionid",
   "PUT /lesson/quiz/question/order/:lessonquizquestionid/:lessonquizquestionorder",
+  "PUT /lesson/quiz/question/reorder/:lessonquizid",
   "PUT /lesson/quiz/reorder/:lessonid",
+  "PUT /lesson/reorder/:levelid",
   "PUT /level/:levelid",
   "PUT /level/activate/:levelid",
   "PUT /level/deactivate/:levelid",
   "PUT /level/quiz/question/activate/:levelquizquestionid",
   "PUT /level/quiz/question/deactivate/:levelquizquestionid",
   "PUT /level/quiz/question/order/:levelquizquestionid/:levelquizquestionorder",
+  "PUT /level/quiz/question/reorder/:levelid",
   "PUT /level/quiz/question/setlesson/:levelquizquestionid",
   "PUT /level/reorder/:gradeid",
+  "PUT /log/import",
+  "PUT /organisation/labels/:organisationid",
   "PUT /question/:questionid",
   "PUT /question/:questionid/questionidentifier/:questionidentifier",
   "PUT /question/activate/:questionid",
@@ -421,7 +435,7 @@ describe("route inventory (real application wiring)", () => {
 
   it("finds routes in the registered controllers, including the organisation routes", () => {
     expect(routes.length).toBeGreaterThan(0);
-    expect(routes.filter((r) => r.controller === "OrganisationController")).toHaveLength(6);
+    expect(routes.filter((r) => r.controller === "OrganisationController")).toHaveLength(7);
   });
 
   it("gives every route an @OrgPolicy", () => {
@@ -445,7 +459,7 @@ describe("route inventory (real application wiring)", () => {
   });
 
   describe("pending enforcement", () => {
-    it("divides the routes into 296 enforced (28 by a guard, 268 by a proving spec), 11 not applicable (public) and 0 pending", () => {
+    it("divides the routes into 310 enforced (28 by a guard, 282 by a proving spec), 11 not applicable (public) and 0 pending", () => {
       const count = (state: string) => routes.filter((r) => enforcementState(r) === state).length;
       expect(count("yes")).toBe(EXPECTED_ENFORCED);
       expect(count("n/a")).toBe(EXPECTED_NOT_APPLICABLE);
@@ -477,7 +491,7 @@ describe("route inventory (real application wiring)", () => {
   });
 
   describe("owned routes proved by a spec", () => {
-    it("the enforced owned routes are exactly the 268 named ones", () => {
+    it("the enforced owned routes are exactly the 282 named ones", () => {
       const enforced = routes.filter((r) => r.policy === "owned" && enforcementState(r) === "yes");
       expect(enforced.map(key).sort()).toEqual([...EXPECTED_OWNED_ENFORCED].sort());
       expect(enforced).toHaveLength(EXPECTED_OWNED_ENFORCED.length);
