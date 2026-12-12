@@ -11,6 +11,7 @@ import { dbinstance } from "src/services/dbservice";
 import { ContentFake } from "src/test-support/content-fake";
 import { jpgBytes, pngBytes } from "src/test-support/synthetic-media";
 import { levelImageKey } from "src/business/level-image";
+import { MODULE_IMAGE_STORE_LIMITS } from "src/services/aws.service";
 import { LevelController } from "./level.controller";
 import { LevelModule } from "./level.module";
 
@@ -33,6 +34,7 @@ const uploadS3 = jest.fn();
 const deleteS3Object = jest.fn();
 const getS3ObjectModified = jest.fn();
 jest.mock("src/services/aws.service", () => ({
+  MODULE_IMAGE_STORE_LIMITS: jest.requireActual("src/services/aws.service").MODULE_IMAGE_STORE_LIMITS,
   AWSService: {
     uploadS3: (...a: unknown[]) => uploadS3(...a),
     deleteS3Object: (...a: unknown[]) => deleteS3Object(...a),
@@ -111,7 +113,7 @@ describe("a module's image", () => {
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ error: false, data: true });
       expect(uploadS3).toHaveBeenCalledTimes(1);
-      expect(uploadS3).toHaveBeenCalledWith(`level-${V}.jpg`, expect.any(Buffer), "image/jpeg");
+      expect(uploadS3).toHaveBeenCalledWith(`level-${V}.jpg`, expect.any(Buffer), "image/jpeg", MODULE_IMAGE_STORE_LIMITS);
       expect(uploadS3.mock.calls[0][1]).toEqual(jpgBytes());
     });
     it("names the stored key from the module's own id, whatever the file is called", async () => {
@@ -182,7 +184,7 @@ describe("a module's image", () => {
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ error: false, data: true });
       expect(deleteS3Object).toHaveBeenCalledTimes(1);
-      expect(deleteS3Object).toHaveBeenCalledWith(`level-${V}.jpg`);
+      expect(deleteS3Object).toHaveBeenCalledWith(`level-${V}.jpg`, MODULE_IMAGE_STORE_LIMITS);
     });
     it("answers a module of another organisation as one that is not there (404) and removes nothing", async () => {
       const other = await call("delete", VY);
@@ -266,7 +268,7 @@ describe("a module's image", () => {
       const res = await call("get", V);
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ error: false, data: { exists: false, lastupdated: null } });
-      expect(getS3ObjectModified).toHaveBeenCalledWith(`level-${V}.jpg`);
+      expect(getS3ObjectModified).toHaveBeenCalledWith(`level-${V}.jpg`, MODULE_IMAGE_STORE_LIMITS);
     });
     it("says there is one, and when it was last changed", async () => {
       getS3ObjectModified.mockResolvedValue(new Date("2026-12-01T10:20:30.000Z"));
