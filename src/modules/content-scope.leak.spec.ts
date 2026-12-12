@@ -441,9 +441,6 @@ describe("content is confined to the caller's organisation", () => {
         [{ curriculumdescription: "" }, "curriculumdescription"],
         [{ curriculumdescription: null }, "curriculumdescription"],
         [{ subjectid: TX.subject2 }, "subjectid"],
-        [{ levelrecognition: "award" }, "levelrecognition"],
-        [{ graderecognition: "certificate" }, "graderecognition"],
-        [{ curriculumrecognition: "certificate" }, "curriculumrecognition"],
       ] as Array<[Row, string]>) {
         const before = copyOf(row());
         expect((await send(who, "patch", url(TX.curriculum), change)).status).toBe(200);
@@ -464,8 +461,9 @@ describe("content is confined to the caller's organisation", () => {
         { curriculumname: "" },
         { curriculumname: null },
         { curriculumname: 5 },
-        { levelrecognition: "badge" },
-        { graderecognition: "award" },
+        { levelrecognition: "award" },
+        { graderecognition: "certificate" },
+        { curriculumrecognition: "certificate" },
         { countryid: "x" },
         { subjectid: "not-an-id" },
       ]) {

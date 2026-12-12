@@ -10,10 +10,4 @@ export class CurriculumPatch {
   subjectid?: string;
   @ApiPropertyOptional({ type: [String] })
   countryid?: string[];
-  @ApiPropertyOptional({ enum: ['none', 'award', 'certificate'] })
-  levelrecognition?: 'none' | 'award' | 'certificate';
-  @ApiPropertyOptional({ enum: ['none', 'certificate'] })
-  graderecognition?: 'none' | 'certificate';
-  @ApiPropertyOptional({ enum: ['none', 'certificate'] })
-  curriculumrecognition?: 'none' | 'certificate';
 }

@@ -59,5 +59,5 @@ const showallcurriculum: RequestValidator = ({
 
 export { createcurriculum, updatecurriculum, deletecurriculum, showcurriculum, showallcurriculum, showcurriculumbycountry };
 
-/** A partial edit: the same rules as the `PUT`, for any non-empty subset of its fields (the countries and the recognition tiers too). */
-export const patchcurriculum: RequestValidator = patchOf(updatecurriculum, ["curriculumname", "curriculumdescription", "subjectid", "countryid", "levelrecognition", "graderecognition", "curriculumrecognition"]);
+/** A partial edit: the same rules as the `PUT`, for any non-empty subset of its fields (the countries too). */
+export const patchcurriculum: RequestValidator = patchOf(updatecurriculum, ["curriculumname", "curriculumdescription", "subjectid", "countryid"]);
