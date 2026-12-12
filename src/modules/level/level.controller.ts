@@ -34,7 +34,7 @@ import { AccessGuard } from "src/guards/access.guard";
 import { DeclaredSizeGuard } from "src/guards/declaredSize.guard";
 import { UploadLimits } from "src/constants/upload-limits";
 import { AWSService } from "src/services/aws.service";
-import { checkLevelImage, LEVEL_IMAGE_CONTENT_TYPE, levelImageKey } from "src/business/level-image";
+import { checkLevelImage, LEVEL_IMAGE_CONTENT_TYPE, levelImageKey, viaStore } from "src/business/level-image";
 import { PlatformGuard } from "src/guards/platform.guard";
 import { CheckPermissionsGuard } from "src/guards/checkPermission.guard";
 import { SchemaValidationInterceptor } from "src/interceptors";
@@ -272,6 +272,7 @@ export class LevelController {
   @ApiResponse({ status: 400, description: "No file, more than one file, or not a JPEG" })
   @ApiResponse({ status: 404, description: "No such module in the caller's organisation" })
   @ApiResponse({ status: 413, description: "Image too large" })
+  @ApiResponse({ status: 502, description: "The image store didn't answer; nothing was changed" })
   @RequirePermissions(Permission.UPDATE_LEVEL)
   // the declared size is checked after who may upload and before multer reads the body, as the document upload does
   @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard, DeclaredSizeGuard(UploadLimits.LEVEL_IMAGE.fileSize))
@@ -289,13 +290,14 @@ export class LevelController {
     // the module is the caller's, or not found: refused before the file is read or stored
     const level = await findOwnedLevel(org, levelid);
     const buffer = checkLevelImage(files);
-    await AWSService.uploadS3(levelImageKey(level.levelid), buffer, LEVEL_IMAGE_CONTENT_TYPE);
+    await viaStore(() => AWSService.uploadS3(levelImageKey(level.levelid), buffer, LEVEL_IMAGE_CONTENT_TYPE) as Promise<unknown>, true);
     return { error: false, data: true };
   }
 
   @OrgPolicy("owned", { enforcedBy: "src/modules/level/level-image.spec.ts" })
   @Delete(":levelid/image")
   @ApiResponse({ status: 200, description: "The module's image was removed (or there was none)", schema: { $ref: getSchemaPath(ResponseBoolean) } })
+  @ApiResponse({ status: 502, description: "The image store didn't answer; nothing was changed" })
   @ApiResponse({ status: 404, description: "No such module in the caller's organisation" })
   @RequirePermissions(Permission.UPDATE_LEVEL)
   @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
@@ -303,13 +305,14 @@ export class LevelController {
   @ApiParam({ name: `levelid`, type: "string", required: true })
   async deleteImage(@Param("levelid") levelid: string, @Org() org: OrgContext): Promise<ResponseBoolean> {
     const level = await findOwnedLevel(org, levelid);
-    await AWSService.deleteS3Object(levelImageKey(level.levelid));
+    await viaStore(() => AWSService.deleteS3Object(levelImageKey(level.levelid)) as Promise<unknown>, true);
     return { error: false, data: true };
   }
 
   @OrgPolicy("owned", { enforcedBy: "src/modules/level/level-image.spec.ts" })
   @Get(":levelid/image")
   @ApiResponse({ status: 200, description: "Whether the module has an image, and when it was last changed" })
+  @ApiResponse({ status: 502, description: "The image store didn't answer" })
   @ApiResponse({ status: 404, description: "No such module in the caller's organisation" })
   @RequirePermissions(Permission.VIEW_LEVEL)
   @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
@@ -320,7 +323,7 @@ export class LevelController {
     @Org() org: OrgContext
   ): Promise<{ error: false; data: { exists: boolean; lastupdated: string | null } }> {
     const level = await findOwnedLevel(org, levelid);
-    const modified = await AWSService.getS3ObjectModified(levelImageKey(level.levelid));
+    const modified = await viaStore(() => AWSService.getS3ObjectModified(levelImageKey(level.levelid)), false);
     return { error: false, data: { exists: modified !== null, lastupdated: modified ? modified.toISOString() : null } };
   }
 

@@ -201,6 +201,61 @@ describe("a module's image", () => {
     });
   });
 
+  describe("a failure of the image store", () => {
+    // a storage 403 must never reach the browser as "not allowed", nor a storage 404 as "not found"
+    const failures: Array<[string, { statusCode: number; code: string }]> = [
+      ["a 403", { statusCode: 403, code: "AccessDenied" }],
+      ["a 500", { statusCode: 500, code: "InternalError" }],
+      ["a 404", { statusCode: 404, code: "NoSuchBucket" }],
+    ];
+    const SECRET = "https://bucket.example/level-secret-key?X-Amz-Signature=abc";
+    const failure = (f: { statusCode: number; code: string }) => Object.assign(new Error(`${f.code} ${SECRET}`), f);
+    let logged: jest.SpyInstance;
+    beforeEach(() => {
+      logged = jest.spyOn(Logger, "error").mockImplementation(() => Logger);
+    });
+    const body = (res: { body: Record<string, unknown> }) => JSON.stringify(res.body);
+
+    it.each(failures)("answers 502 when the upload meets %s, says nothing was changed, and logs only the code", async (_n, f) => {
+      uploadS3.mockRejectedValue(failure(f));
+      const res = await upload(V, jpgBytes());
+      expect(res.status).toBe(502);
+      expect(res.body.errormessage).toBe("The image store didn't answer. Nothing was changed.");
+      expect(body(res)).not.toContain(SECRET);
+      expect(JSON.stringify(logged.mock.calls)).toContain(f.code);
+      expect(JSON.stringify(logged.mock.calls)).not.toContain(SECRET);
+      expect(JSON.stringify(logged.mock.calls)).not.toContain(`level-${V}`);
+    });
+    it.each(failures)("answers 502 when the removal meets %s, and says nothing was changed", async (_n, f) => {
+      deleteS3Object.mockRejectedValue(failure(f));
+      const res = await call("delete", V);
+      expect(res.status).toBe(502);
+      expect(res.body.errormessage).toBe("The image store didn't answer. Nothing was changed.");
+      expect(body(res)).not.toContain(SECRET);
+      expect(JSON.stringify(logged.mock.calls)).toContain(f.code);
+    });
+    it.each(failures)("answers 502 when reading whether there is an image meets %s", async (_n, f) => {
+      getS3ObjectModified.mockRejectedValue(failure(f));
+      const res = await call("get", V);
+      expect(res.status).toBe(502);
+      expect(res.body.errormessage).toBe("The image store didn't answer.");
+      expect(body(res)).not.toContain(SECRET);
+      expect(JSON.stringify(logged.mock.calls)).toContain(f.code);
+    });
+    it("leaves our own 403, 404 and 413 as they were", async () => {
+      expect((await upload(V, jpgBytes(), viewOnly)).status).toBe(403);
+      expect((await upload(VY, jpgBytes())).status).toBe(404);
+      expect((await upload(V, jpegOf(5 * MB + 1))).status).toBe(413);
+      expect(logged).not.toHaveBeenCalled();
+    });
+    it("still reads a missing object as no image (not a failure)", async () => {
+      getS3ObjectModified.mockResolvedValue(null);
+      const res = await call("get", V);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ error: false, data: { exists: false, lastupdated: null } });
+    });
+  });
+
   describe("GET /level/:levelid/image", () => {
     it("says there is none", async () => {
       const res = await call("get", V);
