@@ -52,7 +52,8 @@ export const updatelessonlearning: RequestValidator = {
     lessonid: joi.string().required().uuid().label('Lesson ID'),
     documentid: joi.string().uuid().allow(null).label('Document ID'),
     lessonlearningname: joi.string().required().min(3).max(100).label('Lesson Learning Name'),
-    lessonlearningdescription: joi.string().required().label('Lesson Learning Description'),
+    // required as a key, but may be empty: the importer writes empty descriptions, and a saved row keeps its own
+    lessonlearningdescription: joi.string().allow('').required().label('Lesson Learning Description'),
     ...itemFields,
   }),
 };
