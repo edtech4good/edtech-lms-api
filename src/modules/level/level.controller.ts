@@ -11,12 +11,16 @@ import {
   Put,
   Query,
   Request,
+  UploadedFiles,
   UseGuards,
   UseInterceptors,
 } from "@nestjs/common";
+import { AnyFilesInterceptor } from "@nestjs/platform-express";
+import "multer";
 import {
   ApiBearerAuth,
   ApiBody,
+  ApiConsumes,
   ApiExtraModels,
   ApiParam,
   ApiQuery,
@@ -27,6 +31,10 @@ import {
 import { RequirePermissions } from "src/decorators/requirePermissions.decorator";
 import { User } from "src/decorators/user.decorator";
 import { AccessGuard } from "src/guards/access.guard";
+import { DeclaredSizeGuard } from "src/guards/declaredSize.guard";
+import { UploadLimits } from "src/constants/upload-limits";
+import { AWSService } from "src/services/aws.service";
+import { checkLevelImage, LEVEL_IMAGE_CONTENT_TYPE, levelImageKey } from "src/business/level-image";
 import { PlatformGuard } from "src/guards/platform.guard";
 import { CheckPermissionsGuard } from "src/guards/checkPermission.guard";
 import { SchemaValidationInterceptor } from "src/interceptors";
@@ -63,7 +71,7 @@ import { RejectPrototypeKeysInterceptor } from "src/interceptors/rejectprototype
 import { LevelResponse } from "./models/LevelResponse";
 import { OrgPolicy } from "src/decorators/orgPolicy.decorator";
 import { assertSameOwner, ownerOfGrade, ownerOfLevel } from "src/business/content-owner";
-import { assertInScope, findOwnedGrade } from "src/business/content-scope";
+import { assertInScope, findOwnedGrade, findOwnedLevel } from "src/business/content-scope";
 import { Org, OrgContext, OrgOrSchoolUser } from "src/decorators/org.decorator";
 
 @ApiExtraModels(LevelBase)
@@ -254,6 +262,66 @@ export class LevelController {
       error: false,
       data: true,
     };
+  }
+
+  // A module's picture: the learner app loads `level-<levelid>.jpg` from the media address. Nothing here is published,
+  // and the module row (and its edit stamp) is not touched: the picture is read from the store when a learner opens it.
+  @OrgPolicy("owned", { enforcedBy: "src/modules/level/level-image.spec.ts" })
+  @Post(":levelid/image")
+  @ApiResponse({ status: 200, description: "The module's image was stored", schema: { $ref: getSchemaPath(ResponseBoolean) } })
+  @ApiResponse({ status: 400, description: "No file, more than one file, or not a JPEG" })
+  @ApiResponse({ status: 404, description: "No such module in the caller's organisation" })
+  @ApiResponse({ status: 413, description: "Image too large" })
+  @RequirePermissions(Permission.UPDATE_LEVEL)
+  // the declared size is checked after who may upload and before multer reads the body, as the document upload does
+  @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard, DeclaredSizeGuard(UploadLimits.LEVEL_IMAGE.fileSize))
+  // multer refuses a file that reaches its limit, so its limit is one over the largest size accepted
+  @UseInterceptors(AnyFilesInterceptor({ limits: { ...UploadLimits.LEVEL_IMAGE, fileSize: UploadLimits.LEVEL_IMAGE.fileSize + 1 } }))
+  @ApiConsumes("multipart/form-data")
+  @ApiBody({ schema: { type: "object", properties: { file: { type: "string", format: "binary" } } } })
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: `levelid`, type: "string", required: true })
+  async uploadImage(
+    @Param("levelid") levelid: string,
+    @UploadedFiles() files: Array<Express.Multer.File>,
+    @Org() org: OrgContext
+  ): Promise<ResponseBoolean> {
+    // the module is the caller's, or not found: refused before the file is read or stored
+    const level = await findOwnedLevel(org, levelid);
+    const buffer = checkLevelImage(files);
+    await AWSService.uploadS3(levelImageKey(level.levelid), buffer, LEVEL_IMAGE_CONTENT_TYPE);
+    return { error: false, data: true };
+  }
+
+  @OrgPolicy("owned", { enforcedBy: "src/modules/level/level-image.spec.ts" })
+  @Delete(":levelid/image")
+  @ApiResponse({ status: 200, description: "The module's image was removed (or there was none)", schema: { $ref: getSchemaPath(ResponseBoolean) } })
+  @ApiResponse({ status: 404, description: "No such module in the caller's organisation" })
+  @RequirePermissions(Permission.UPDATE_LEVEL)
+  @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: `levelid`, type: "string", required: true })
+  async deleteImage(@Param("levelid") levelid: string, @Org() org: OrgContext): Promise<ResponseBoolean> {
+    const level = await findOwnedLevel(org, levelid);
+    await AWSService.deleteS3Object(levelImageKey(level.levelid));
+    return { error: false, data: true };
+  }
+
+  @OrgPolicy("owned", { enforcedBy: "src/modules/level/level-image.spec.ts" })
+  @Get(":levelid/image")
+  @ApiResponse({ status: 200, description: "Whether the module has an image, and when it was last changed" })
+  @ApiResponse({ status: 404, description: "No such module in the caller's organisation" })
+  @RequirePermissions(Permission.VIEW_LEVEL)
+  @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: `levelid`, type: "string", required: true })
+  async getImage(
+    @Param("levelid") levelid: string,
+    @Org() org: OrgContext
+  ): Promise<{ error: false; data: { exists: boolean; lastupdated: string | null } }> {
+    const level = await findOwnedLevel(org, levelid);
+    const modified = await AWSService.getS3ObjectModified(levelImageKey(level.levelid));
+    return { error: false, data: { exists: modified !== null, lastupdated: modified ? modified.toISOString() : null } };
   }
 
   @OrgPolicy("owned", { enforcedBy: "src/modules/content-scope.leak.spec.ts" })
