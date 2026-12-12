@@ -272,7 +272,7 @@ export class LevelController {
   @ApiResponse({ status: 400, description: "No file, more than one file, or not a JPEG" })
   @ApiResponse({ status: 404, description: "No such module in the caller's organisation" })
   @ApiResponse({ status: 413, description: "Image too large" })
-  @ApiResponse({ status: 502, description: "The image store didn't answer; nothing was changed" })
+  @ApiResponse({ status: 502, description: "The image store refused the change (nothing was changed), or didn't answer (the image may or may not have changed)" })
   @RequirePermissions(Permission.UPDATE_LEVEL)
   // the declared size is checked after who may upload and before multer reads the body, as the document upload does
   @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard, DeclaredSizeGuard(UploadLimits.LEVEL_IMAGE.fileSize))
@@ -297,7 +297,7 @@ export class LevelController {
   @OrgPolicy("owned", { enforcedBy: "src/modules/level/level-image.spec.ts" })
   @Delete(":levelid/image")
   @ApiResponse({ status: 200, description: "The module's image was removed (or there was none)", schema: { $ref: getSchemaPath(ResponseBoolean) } })
-  @ApiResponse({ status: 502, description: "The image store didn't answer; nothing was changed" })
+  @ApiResponse({ status: 502, description: "The image store refused the change (nothing was changed), or didn't answer (the image may or may not have changed)" })
   @ApiResponse({ status: 404, description: "No such module in the caller's organisation" })
   @RequirePermissions(Permission.UPDATE_LEVEL)
   @UseGuards(AccessGuard(TokenType.ACCESS), CheckPermissionsGuard)
