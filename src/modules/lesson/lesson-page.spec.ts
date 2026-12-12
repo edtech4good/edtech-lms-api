@@ -401,6 +401,25 @@ describe("the lesson page's routes", () => {
       expect(untouched("lessonplans", "lessonplanid", PL2, ["lessonplanname", "lessonplandescription"])).toEqual(before);
     });
 
+    it("PUT /lesson/learning/:lessonlearningid saves a row whose description is empty (as the importer leaves it), keeping its order and points", async () => {
+      const res = await call("put", `/lesson/learning/${LN1}`, { lessonid: L1, documentid: D1, lessonlearningname: "ការរៀន ១ ថ្មី", lessonlearningdescription: "" });
+      expect(res.status).toBe(200);
+      expect(rowOf("lessonlearnings", "lessonlearningid", LN1)).toMatchObject({ lessonlearningname: "ការរៀន ១ ថ្មី", lessonlearningdescription: "", documentid: D1, lessonlearningorder: 1, points: 20 });
+    });
+    it("PUT /lesson/plan/:lessonplanid saves a row whose description is empty, keeping its order", async () => {
+      const res = await call("put", `/lesson/plan/${PL1}`, { lessonid: L1, documentid: D3, lessonplanname: "ផែនការ ១ ថ្មី", lessonplandescription: "" });
+      expect(res.status).toBe(200);
+      expect(rowOf("lessonplans", "lessonplanid", PL1)).toMatchObject({ lessonplanname: "ផែនការ ១ ថ្មី", lessonplandescription: "", documentid: D3, lessonplanorder: 1 });
+    });
+    it("PUT of a learning item or a plan still requires the description key, and the create routes still refuse an empty one", async () => {
+      const before = db.snapshot();
+      expect((await call("put", `/lesson/learning/${LN1}`, { lessonid: L1, documentid: D2, lessonlearningname: "ការរៀន ១ ថ្មី" })).status).toBe(400);
+      expect((await call("put", `/lesson/plan/${PL1}`, { lessonid: L1, documentid: D4, lessonplanname: "ផែនការ ១ ថ្មី" })).status).toBe(400);
+      expect((await call("post", `/lesson/learning/${L1}`, { documentid: D2, lessonlearningname: "ការរៀន ៣", lessonlearningdescription: "", lessonlearningorder: 3 })).status).toBe(400);
+      expect((await call("post", `/lesson/plan/${L1}`, { documentid: D4, lessonplanname: "ផែនការ ៣", lessonplandescription: "", lessonplanorder: 3 })).status).toBe(400);
+      expect(db.snapshot()).toEqual(before);
+    });
+
     const patches = [
       ["PATCH /lesson/learning/:lessonlearningid", "learning", LN1, LNY, "lessonlearningname", ["points", "lessonlearningorder", "documentid", "lessonid", "lessonlearningstatus"]],
       ["PATCH /lesson/practice/:lessonpracticeid", "practice", PR1, PRY, "lessonpracticename", ["points", "lessonpracticeorder", "lessonid", "lessonpracticestatus"]],

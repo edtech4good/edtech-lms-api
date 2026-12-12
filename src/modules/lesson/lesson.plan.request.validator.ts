@@ -30,7 +30,8 @@ export const updatelessonplan: RequestValidator = {
     lessonid: joi.string().required().uuid().label('Lesson ID'),
     documentid: joi.string().required().uuid().label('Document ID'),
     lessonplanname: joi.string().required().min(3).max(100).label('Lesson Plan Name'),
-    lessonplandescription: joi.string().required().label('Lesson Plan Description'),
+    // required as a key, but may be empty: the importer writes empty descriptions, and a saved row keeps its own
+    lessonplandescription: joi.string().allow('').required().label('Lesson Plan Description'),
   }),
 };
 
