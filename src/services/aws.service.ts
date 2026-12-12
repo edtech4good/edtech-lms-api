@@ -4,6 +4,12 @@ import { Config } from "./../config"
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { S3Client } from "@aws-sdk/client-s3";
 */
+/** How long one call to the store may wait. Each try gives up after `connectTimeout` (connecting) or `timeout` (silence), and there is one retry: the worst case stays under 45 s. */
+export type StoreLimits = { httpOptions: { connectTimeout: number; timeout: number }; maxRetries: number }
+
+/** The limits the module image calls use, so an author is told within half a minute. Document uploads are not given any: they can be large. */
+export const MODULE_IMAGE_STORE_LIMITS: StoreLimits = { httpOptions: { connectTimeout: 5000, timeout: 15000 }, maxRetries: 1 }
+
 export class AWSService {
     private static updateAWSConfig = () => {
         config.update({
@@ -12,7 +18,7 @@ export class AWSService {
         });
     }
     /** `contentType` is set on the stored object when given (the document upload sends one); the log zip upload sends none. */
-    static uploadS3 = (filename: string, buffer: Buffer, contentType?: string) => {
+    static uploadS3 = (filename: string, buffer: Buffer, contentType?: string, limits?: StoreLimits) => {
         AWSService.updateAWSConfig();
         console.log("uploading to s3 ", Config.fortyk.api.aws.s3bucketname);
         return new S3({
@@ -22,6 +28,7 @@ export class AWSService {
                               accessKeyId: Config.fortyk.api.aws.accesskeyid,
                               secretAccessKey: Config.fortyk.api.aws.secretaccesskey,
                             },
+                            ...(limits ?? {}),
                           }).upload({
             Bucket: Config.fortyk.api.aws.s3bucketname,
             Key: filename,
@@ -98,7 +105,7 @@ export class AWSService {
     }
 
     /** The stored object's last-changed time, or null when there is none. Nothing else is read or sent. */
-    static getS3ObjectModified = async (filename: string): Promise<Date | null> => {
+    static getS3ObjectModified = async (filename: string, limits?: StoreLimits): Promise<Date | null> => {
         AWSService.updateAWSConfig();
         try {
             const head = await new S3({
@@ -108,6 +115,7 @@ export class AWSService {
                     accessKeyId: Config.fortyk.api.aws.accesskeyid,
                     secretAccessKey: Config.fortyk.api.aws.secretaccesskey,
                 },
+                ...(limits ?? {}),
             }).headObject({ Bucket: Config.fortyk.api.aws.s3bucketname, Key: filename }).promise()
             return head.LastModified ?? new Date(0)
         } catch (err) {
@@ -119,7 +127,7 @@ export class AWSService {
     }
 
     /** Removes one stored object; removing one that is not there is not an error. */
-    static deleteS3Object = (filename: string) => {
+    static deleteS3Object = (filename: string, limits?: StoreLimits) => {
         AWSService.updateAWSConfig();
         return new S3({
             endpoint: Config.fortyk.api.aws.endpoint,
@@ -128,6 +136,7 @@ export class AWSService {
                 accessKeyId: Config.fortyk.api.aws.accesskeyid,
                 secretAccessKey: Config.fortyk.api.aws.secretaccesskey,
             },
+            ...(limits ?? {}),
         }).deleteObject({ Bucket: Config.fortyk.api.aws.s3bucketname, Key: filename }).promise()
     }
 }

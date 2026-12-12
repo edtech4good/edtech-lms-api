@@ -33,7 +33,7 @@ import { User } from "src/decorators/user.decorator";
 import { AccessGuard } from "src/guards/access.guard";
 import { DeclaredSizeGuard } from "src/guards/declaredSize.guard";
 import { UploadLimits } from "src/constants/upload-limits";
-import { AWSService } from "src/services/aws.service";
+import { AWSService, MODULE_IMAGE_STORE_LIMITS } from "src/services/aws.service";
 import { checkLevelImage, LEVEL_IMAGE_CONTENT_TYPE, levelImageKey, viaStore } from "src/business/level-image";
 import { PlatformGuard } from "src/guards/platform.guard";
 import { CheckPermissionsGuard } from "src/guards/checkPermission.guard";
@@ -290,7 +290,7 @@ export class LevelController {
     // the module is the caller's, or not found: refused before the file is read or stored
     const level = await findOwnedLevel(org, levelid);
     const buffer = checkLevelImage(files);
-    await viaStore(() => AWSService.uploadS3(levelImageKey(level.levelid), buffer, LEVEL_IMAGE_CONTENT_TYPE) as Promise<unknown>, true);
+    await viaStore(() => AWSService.uploadS3(levelImageKey(level.levelid), buffer, LEVEL_IMAGE_CONTENT_TYPE, MODULE_IMAGE_STORE_LIMITS) as Promise<unknown>, true);
     return { error: false, data: true };
   }
 
@@ -305,7 +305,7 @@ export class LevelController {
   @ApiParam({ name: `levelid`, type: "string", required: true })
   async deleteImage(@Param("levelid") levelid: string, @Org() org: OrgContext): Promise<ResponseBoolean> {
     const level = await findOwnedLevel(org, levelid);
-    await viaStore(() => AWSService.deleteS3Object(levelImageKey(level.levelid)) as Promise<unknown>, true);
+    await viaStore(() => AWSService.deleteS3Object(levelImageKey(level.levelid), MODULE_IMAGE_STORE_LIMITS) as Promise<unknown>, true);
     return { error: false, data: true };
   }
 
@@ -323,7 +323,7 @@ export class LevelController {
     @Org() org: OrgContext
   ): Promise<{ error: false; data: { exists: boolean; lastupdated: string | null } }> {
     const level = await findOwnedLevel(org, levelid);
-    const modified = await viaStore(() => AWSService.getS3ObjectModified(levelImageKey(level.levelid)), false);
+    const modified = await viaStore(() => AWSService.getS3ObjectModified(levelImageKey(level.levelid), MODULE_IMAGE_STORE_LIMITS), false);
     return { error: false, data: { exists: modified !== null, lastupdated: modified ? modified.toISOString() : null } };
   }
 
