@@ -28,6 +28,6 @@ export class LevelRequest {
 }
 
 export class LevelQuizSetLesson {
-  @ApiProperty()
-  lessonid: string = '';
+  @ApiProperty({ nullable: true, description: 'A lesson of the same module, or null to clear the tie' })
+  lessonid: string | null = '';
 }

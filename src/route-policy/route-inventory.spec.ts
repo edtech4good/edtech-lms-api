@@ -56,11 +56,11 @@ import {
 
 // Pinned on purpose. When you add or remove a route, update these numbers AND
 // run `npm run routes:policy -- --write` to refresh the committed files.
-const EXPECTED_TOTAL = 329;
+const EXPECTED_TOTAL = 330;
 const EXPECTED_BY_POLICY = {
   public: 12,
   self: 5,
-  owned: 289,
+  owned: 290,
   platform: 18,
   server: 0,
   global: 5,
@@ -69,13 +69,13 @@ const EXPECTED_BY_POLICY = {
 // How the routes divide by enforcement, stated explicitly (they sum to the
 // total):
 //  - enforced: by a guard (self 5 + global 5 + platform with PlatformGuard 18
-//    = 28), or, for an owned or server route, by the spec it names (289 owned,
-//    listed below, + 0 server = 289) = 317
+//    = 28), or, for an owned or server route, by the spec it names (290 owned,
+//    listed below, + 0 server = 290) = 318
 //  - not applicable (public): 12
 //  - pending the organisation boundary: owned or server without a proving spec
 //    0 + platform without PlatformGuard 0 = 0
 const EXPECTED_ENFORCED_BY_GUARD = 28;
-const EXPECTED_ENFORCED_BY_SPEC = 289;
+const EXPECTED_ENFORCED_BY_SPEC = 290;
 const EXPECTED_ENFORCED = EXPECTED_ENFORCED_BY_GUARD + EXPECTED_ENFORCED_BY_SPEC;
 const EXPECTED_NOT_APPLICABLE = 12;
 const EXPECTED_PENDING = 0;
@@ -83,6 +83,7 @@ const EXPECTED_PENDING = 0;
 // removing one is a conscious edit.
 const EXPECTED_OWNED_ENFORCED = [
   "GET /lesson/content/:lessonid",
+  "GET /level/quiz/content/:levelid",
   "PATCH /lesson/learning/:lessonlearningid",
   "PATCH /lesson/plan/:lessonplanid",
   "PATCH /lesson/practice/:lessonpracticeid",

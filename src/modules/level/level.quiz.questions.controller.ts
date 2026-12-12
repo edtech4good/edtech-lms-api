@@ -40,6 +40,7 @@ import {
   updateorderlevelquizquestion,
   updatestatuslevelquizquestion,
   reorderlevelquizquestion,
+  setlessonlevelquizquestion,
 } from "./level.quiz.question.request.validator";
 import { showlevel } from "./level.request.validator";
 import { LevelBase, LevelCreateResponse } from "./models/LevelBase";
@@ -360,7 +361,7 @@ export class LevelQuizQuestionController {
     description: "Server error",
   })
   @UseInterceptors(
-    new SchemaValidationInterceptor(updatestatuslevelquizquestion),
+    new SchemaValidationInterceptor(setlessonlevelquizquestion),
     new BusinessValidationInterceptor([DeleteLevelQuizQuestion])
   )
   // No UPDATE_LEVEL_QUIZ_QUESTION exists. setlesson rebinds an existing row's
@@ -378,13 +379,16 @@ export class LevelQuizQuestionController {
     @Org() org: OrgContext
   ): Promise<ResponseBoolean> {
     // The row in the path and the lesson in the body are both the caller's, or not found (before anything is
-    // compared). The lesson must belong to the same owner as both ends of the row it is set on (its level and its question).
+    // compared). The lesson must belong to the same owner as both ends of the row it is set on (its level and its question),
+    // and to the same module (the business class refuses another module's lesson). A null lessonid clears the tie.
     await assertInScope(org, "levelquizquestion", levelquizquestionid);
-    await findOwnedLesson(org, body.lessonid);
-    const ends = await ownersOfLevelQuizQuestion(levelquizquestionid);
-    const lessonOwner = await ownerOfLesson(body.lessonid);
-    assertSameOwner(lessonOwner, ends.parent);
-    assertSameOwner(lessonOwner, ends.question);
+    if (body.lessonid !== null) {
+      await findOwnedLesson(org, body.lessonid);
+      const ends = await ownersOfLevelQuizQuestion(levelquizquestionid);
+      const lessonOwner = await ownerOfLesson(body.lessonid);
+      assertSameOwner(lessonOwner, ends.parent);
+      assertSameOwner(lessonOwner, ends.question);
+    }
     await new LevelQuizQuestionBusiness(org).setlesson(
       levelquizquestionid,
       body.lessonid
