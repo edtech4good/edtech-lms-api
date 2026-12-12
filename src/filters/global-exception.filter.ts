@@ -25,7 +25,7 @@ import {
   ValidationError as SequelizeValidationError,
 } from 'sequelize';
 import { Config, Logger } from '../config';
-import { DOCUMENT_UPLOAD_ROUTE, documentTooLargeMessage, ONE_FILE_MESSAGE } from '../constants/upload-limits';
+import { DOCUMENT_UPLOAD_ROUTE, documentTooLargeMessage, LEVEL_IMAGE_ROUTE_TAIL, levelImageTooLargeMessage, ONE_FILE_MESSAGE } from '../constants/upload-limits';
 import { ApiError } from '../models/ApiError';
 import { CustomForbiddenException } from '../models/CustomForbiddenException';
 import { ErrorCode } from '../models/enums/errorcode.enum';
@@ -284,7 +284,11 @@ export class GlobalExceptionFilter implements ExceptionFilter {
    */
   private tooLarge(request: any): MappedError {
     const route = this.routeFor(request) ?? '';
-    const message = route.endsWith(DOCUMENT_UPLOAD_ROUTE) ? documentTooLargeMessage() : undefined;
+    const message = route.endsWith(DOCUMENT_UPLOAD_ROUTE)
+      ? documentTooLargeMessage()
+      : route.endsWith(LEVEL_IMAGE_ROUTE_TAIL)
+        ? levelImageTooLargeMessage()
+        : undefined;
     return this.fromCatalogue(ErrorCode.FILE_REJECTED, { message, status: HttpStatus.PAYLOAD_TOO_LARGE, logDetail: 'classonly' });
   }
 

@@ -96,4 +96,38 @@ export class AWSService {
             return false
         }
     }
+
+    /** The stored object's last-changed time, or null when there is none. Nothing else is read or sent. */
+    static getS3ObjectModified = async (filename: string): Promise<Date | null> => {
+        AWSService.updateAWSConfig();
+        try {
+            const head = await new S3({
+                endpoint: Config.fortyk.api.aws.endpoint,
+                s3ForcePathStyle: false,
+                credentials: {
+                    accessKeyId: Config.fortyk.api.aws.accesskeyid,
+                    secretAccessKey: Config.fortyk.api.aws.secretaccesskey,
+                },
+            }).headObject({ Bucket: Config.fortyk.api.aws.s3bucketname, Key: filename }).promise()
+            return head.LastModified ?? new Date(0)
+        } catch (err) {
+            if ((err as { statusCode?: number })?.statusCode === 404 || (err as { code?: string })?.code === 'NotFound') {
+                return null
+            }
+            throw err
+        }
+    }
+
+    /** Removes one stored object; removing one that is not there is not an error. */
+    static deleteS3Object = (filename: string) => {
+        AWSService.updateAWSConfig();
+        return new S3({
+            endpoint: Config.fortyk.api.aws.endpoint,
+            s3ForcePathStyle: false,
+            credentials: {
+                accessKeyId: Config.fortyk.api.aws.accesskeyid,
+                secretAccessKey: Config.fortyk.api.aws.secretaccesskey,
+            },
+        }).deleteObject({ Bucket: Config.fortyk.api.aws.s3bucketname, Key: filename }).promise()
+    }
 }

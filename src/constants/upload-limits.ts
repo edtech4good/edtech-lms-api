@@ -30,6 +30,11 @@ export const UploadLimits = {
     fileSize: 200 * 1024 * 1024, // 200 MB
     files: 1,
   },
+  LEVEL_IMAGE: {
+    // POST /level/:levelid/image - one JPEG for a module's card and page; the admin shrinks it to at most 1600 px first.
+    fileSize: 5 * 1024 * 1024, // 5 MB
+    files: 1,
+  },
 } as const;
 
 /** The route whose size limit is `UploadLimits.DOCUMENT_UPLOAD` (a spec pins it to the controller's own route). */
@@ -54,3 +59,9 @@ export const MULTIPART_OVERHEAD_ALLOWANCE = 64 * 1024;
  */
 export const declaresMoreThanFits = (contentLength: string | undefined, fileSize: number): boolean =>
   typeof contentLength === 'string' && /^\d+$/.test(contentLength.trim()) && Number(contentLength) > fileSize + MULTIPART_OVERHEAD_ALLOWANCE;
+
+/** The tail of the module image route's pattern, as Express reports it (a spec pins it to the controller). */
+export const LEVEL_IMAGE_ROUTE_TAIL = '/:levelid/image';
+
+/** Told for a module image over its limit; the number comes from the limit, so the two cannot drift. */
+export const levelImageTooLargeMessage = (): string => `This image is larger than ${UploadLimits.LEVEL_IMAGE.fileSize / (1024 * 1024)} MB.`;

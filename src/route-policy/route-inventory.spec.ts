@@ -56,11 +56,11 @@ import {
 
 // Pinned on purpose. When you add or remove a route, update these numbers AND
 // run `npm run routes:policy -- --write` to refresh the committed files.
-const EXPECTED_TOTAL = 321;
+const EXPECTED_TOTAL = 324;
 const EXPECTED_BY_POLICY = {
   public: 11,
   self: 5,
-  owned: 282,
+  owned: 285,
   platform: 18,
   server: 0,
   global: 5,
@@ -69,13 +69,13 @@ const EXPECTED_BY_POLICY = {
 // How the routes divide by enforcement, stated explicitly (they sum to the
 // total):
 //  - enforced: by a guard (self 5 + global 5 + platform with PlatformGuard 18
-//    = 28), or, for an owned or server route, by the spec it names (282 owned,
-//    listed below, + 0 server = 282) = 310
+//    = 28), or, for an owned or server route, by the spec it names (285 owned,
+//    listed below, + 0 server = 285) = 313
 //  - not applicable (public): 11
 //  - pending the organisation boundary: owned or server without a proving spec
 //    0 + platform without PlatformGuard 0 = 0
 const EXPECTED_ENFORCED_BY_GUARD = 28;
-const EXPECTED_ENFORCED_BY_SPEC = 282;
+const EXPECTED_ENFORCED_BY_SPEC = 285;
 const EXPECTED_ENFORCED = EXPECTED_ENFORCED_BY_GUARD + EXPECTED_ENFORCED_BY_SPEC;
 const EXPECTED_NOT_APPLICABLE = 11;
 const EXPECTED_PENDING = 0;
@@ -97,6 +97,7 @@ const EXPECTED_OWNED_ENFORCED = [
   "DELETE /lesson/quiz/:lessonquizid",
   "DELETE /lesson/quiz/question/:lessonquizquestionid",
   "DELETE /level/:levelid",
+  "DELETE /level/:levelid/image",
   "DELETE /level/quiz/question/:levelquizquestionid",
   "DELETE /question/:questionid",
   "DELETE /question/tag/:questionid/:tag",
@@ -149,6 +150,7 @@ const EXPECTED_OWNED_ENFORCED = [
   "GET /lesson/quiz/:lessonid/:lessonquizid",
   "GET /lesson/quiz/question/:lessonquizid",
   "GET /level/:levelid",
+  "GET /level/:levelid/image",
   "GET /level/all",
   "GET /level/quiz/question/:levelid",
   "GET /question/:questionid",
@@ -221,6 +223,7 @@ const EXPECTED_OWNED_ENFORCED = [
   "POST /lesson/quiz/:lessonid",
   "POST /lesson/quiz/question/:lessonquizid/:questionid/:lessonquizquestionorder",
   "POST /level",
+  "POST /level/:levelid/image",
   "POST /level/create",
   "POST /level/quiz/question/:levelid/:questionid/:levelquizquestionorder",
   "POST /question",
@@ -459,7 +462,7 @@ describe("route inventory (real application wiring)", () => {
   });
 
   describe("pending enforcement", () => {
-    it("divides the routes into 310 enforced (28 by a guard, 282 by a proving spec), 11 not applicable (public) and 0 pending", () => {
+    it("divides the routes into 313 enforced (28 by a guard, 285 by a proving spec), 11 not applicable (public) and 0 pending", () => {
       const count = (state: string) => routes.filter((r) => enforcementState(r) === state).length;
       expect(count("yes")).toBe(EXPECTED_ENFORCED);
       expect(count("n/a")).toBe(EXPECTED_NOT_APPLICABLE);
@@ -491,7 +494,7 @@ describe("route inventory (real application wiring)", () => {
   });
 
   describe("owned routes proved by a spec", () => {
-    it("the enforced owned routes are exactly the 282 named ones", () => {
+    it("the enforced owned routes are exactly the 285 named ones", () => {
       const enforced = routes.filter((r) => r.policy === "owned" && enforcementState(r) === "yes");
       expect(enforced.map(key).sort()).toEqual([...EXPECTED_OWNED_ENFORCED].sort());
       expect(enforced).toHaveLength(EXPECTED_OWNED_ENFORCED.length);

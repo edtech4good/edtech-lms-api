@@ -30,17 +30,17 @@ pending routes are pinned in
 
 Pending refers only to the organisation boundary; every route keeps the authentication and permission guards shown in the Guards column.
 
-Of **321** routes, **310** are enforced (by a guard: self, global, and platform routes with `PlatformGuard`; or, for an owned or server route, by the spec it names), **11** are not applicable (public) and **0** are pending.
+Of **324** routes, **313** are enforced (by a guard: self, global, and platform routes with `PlatformGuard`; or, for an owned or server route, by the spec it names), **11** are not applicable (public) and **0** are pending.
 
 | Policy | Routes | Enforced | Not applicable | Pending |
 |---|---|---|---|---|
 | public | 11 | 0 | 11 | 0 |
 | self | 5 | 5 | 0 | 0 |
-| owned | 282 | 282 | 0 | 0 |
+| owned | 285 | 285 | 0 | 0 |
 | platform | 18 | 18 | 0 | 0 |
 | server | 0 | 0 | 0 | 0 |
 | global | 5 | 5 | 0 | 0 |
-| **all** | **321** | **310** | **11** | **0** |
+| **all** | **324** | **313** | **11** | **0** |
 
 ## Policies
 
@@ -223,6 +223,9 @@ Routes admitting the API key: 12. Routes admitting a school-user token: 7.
 | GET | `/level/:levelid` | LevelController.get | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[view_level] |  |
 | PATCH | `/level/:levelid` | LevelController.patch | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_level] |  |
 | PUT | `/level/:levelid` | LevelController.update | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_level] |  |
+| DELETE | `/level/:levelid/image` | LevelController.deleteImage | owned | yes | `src/modules/level/level-image.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_level] |  |
+| GET | `/level/:levelid/image` | LevelController.getImage | owned | yes | `src/modules/level/level-image.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[view_level] |  |
+| POST | `/level/:levelid/image` | LevelController.uploadImage | owned | yes | `src/modules/level/level-image.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_level], DeclaredSizeGuard |  |
 | PUT | `/level/activate/:levelid` | LevelController.activate | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[update_level] |  |
 | GET | `/level/all` | LevelController.getAllLevels | owned | yes | `src/modules/content-scope.leak.spec.ts` |  | yes | AccessGuard(ACCESS) |  |
 | POST | `/level/create` | LevelController.create | owned | yes | `src/modules/content-scope.leak.spec.ts` |  |  | AccessGuard(ACCESS), CheckPermissionsGuard[create_level] |  |
