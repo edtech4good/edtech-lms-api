@@ -23,7 +23,7 @@ Teachers and school accounts log in here with `POST /auth/school/login`. Student
 
 - Node 20. The deploy image is `node:20-alpine`. Node 20 reached end of life in April 2026, so expect this to move to Node 22.
 - MySQL 8.0
-- An S3 bucket for media, or an S3-compatible endpoint
+- An S3 bucket for media, or an S3-compatible endpoint. The key needs to put (with a public-read ACL), get, delete and list. Without list, AWS answers 403 for a missing file, and the admin can't tell that a module has no image yet.
 - An SMTP account if you want email to actually send. The app starts without one.
 
 ## Running it locally
